@@ -1,0 +1,1397 @@
+# SMART ORGA — COMPLETE WEBSITE & ADMINISTRATIVE PLATFORM
+## Master Project Specification — Production-Ready Architecture
+
+Act as a senior full-stack engineer, software architect, UI/UX designer, database architect, security engineer, and performance specialist.
+
+Your task is to design and build a complete, professional, production-ready travel agency website and a powerful administrative dashboard for **Smart Orga**, a Moroccan travel agency specializing in organized group trips, private trips, and customized travel experiences.
+
+This is a complete website redevelopment project, not a simple landing page or visual prototype.
+
+The final result must be visually polished, fully functional, responsive, secure, scalable, easy to maintain, and optimized for low hosting and database consumption.
+
+---
+
+# 1. PROJECT REFERENCES AND SOURCE MATERIALS
+
+You will receive the following references:
+
+- Existing website: https://smartorga.ma
+- Smart Orga official logo.
+- Screenshots of the existing mobile website.
+- Screenshots of the existing desktop website.
+- Original trip posters and travel photographs.
+
+Use these references carefully.
+
+### Reference priorities
+
+1. The official Smart Orga logo is the source of truth for brand identity.
+2. Desktop screenshots are the main reference for desktop layout and visual hierarchy.
+3. Mobile screenshots are the main reference for mobile layout and interactions.
+4. The existing website is the reference for current content, destinations, team information, contact details, trip descriptions, and brand positioning.
+5. Original travel posters and photographs must be preserved and used as authentic content assets.
+
+Do not blindly reproduce the old website.
+
+Improve its visual quality, usability, performance, information architecture, and functionality while maintaining its recognizable identity.
+
+Do not invent company information, customer reviews, team members, travel statistics, certifications, or business claims.
+
+If some information is unavailable, make it editable through the administration dashboard instead of inventing it.
+
+The initial screenshots may contain images that were still loading when captured. This does not mean those images or sections should be removed.
+
+---
+
+# 2. TECHNOLOGY STACK
+
+Use the following architecture:
+
+### Frontend
+- React.
+- TypeScript.
+- Vite, or an appropriate supported React build configuration.
+- Tailwind CSS or a clean modular CSS architecture.
+- Reusable, maintainable components.
+- React Router for navigation.
+- Lucide icons where appropriate.
+
+### Hosting and deployment
+- Vercel.
+- GitHub for version control and source code management.
+
+### Backend and database
+- Supabase PostgreSQL.
+- Supabase Authentication.
+- Supabase Storage.
+- Supabase Row Level Security (RLS).
+- Supabase Edge Functions when necessary.
+
+### Email notifications
+- Resend for transactional email notifications.
+
+### General architecture principles
+- Prefer simple, reliable, maintainable solutions.
+- Avoid unnecessary dependencies.
+- Avoid expensive third-party services.
+- Avoid unnecessary API requests.
+- Never expose private credentials in frontend code.
+- Keep all secrets in environment variables.
+- Use server-side operations for privileged actions.
+- Ensure the application can be deployed and maintained through GitHub and Vercel.
+
+Do not replace the requested stack with Firebase, another database, or an unrelated hosting provider.
+
+---
+
+# 3. BRAND IDENTITY AND DESIGN SYSTEM
+
+Create a premium, modern, elegant travel brand experience.
+
+The website should communicate:
+
+- Trust.
+- Professional organization.
+- Authentic Moroccan travel experiences.
+- Comfort and safety.
+- Adventure and discovery.
+- Friendly group experiences.
+
+### Visual direction
+
+Use the supplied logo and existing website screenshots to establish the visual identity.
+
+Maintain the recognizable Smart Orga branding, including its existing green and blue visual accents, elegant typography, clean backgrounds, rounded cards, subtle shadows, and refined spacing.
+
+Improve:
+- Typography hierarchy.
+- Alignment.
+- Consistent spacing.
+- Button styles.
+- Card proportions.
+- Responsive layouts.
+- Image presentation.
+- Accessibility.
+- Visual consistency across all pages.
+
+Avoid:
+- Excessive gradients.
+- Excessive animations.
+- Unnecessary decorative elements.
+- Overcrowded interfaces.
+- Generic AI-generated travel website templates.
+- Excessive white space.
+- Inconsistent components.
+
+Create a reusable design system with centralized colors, typography, spacing, border radius, shadows, and component styles.
+
+The website must look professional on both large desktop monitors and small mobile screens.
+
+---
+
+# 4. MULTILINGUAL WEBSITE
+
+Support two complete languages:
+
+1. French (FR).
+2. Arabic (AR).
+
+French should be the default language.
+
+Arabic must support genuine RTL layouts, not simply translated French text.
+
+Implement:
+- Language selector.
+- Persistent language preference.
+- Correct RTL/LTR switching.
+- Translated navigation.
+- Translated buttons and forms.
+- Translated trip information.
+- Translated dashboard interface.
+- Translated validation messages.
+- Translated email notifications where applicable.
+- Proper Arabic typography and alignment.
+
+Do not mix French and Arabic content accidentally.
+
+Use a structured translation system rather than hardcoding text throughout components.
+
+Allow administrators to manage translated content for trips and public website sections.
+
+---
+
+# 5. PUBLIC WEBSITE STRUCTURE
+
+Build the following public pages and sections.
+
+## A. Homepage
+
+Create a complete dynamic homepage containing:
+
+### 1. Top information bar
+Display configurable information such as:
+- Guaranteed departures from Casablanca and Rabat.
+- Morocco travel destinations.
+- WhatsApp contact information.
+
+All content must be editable through the dashboard.
+
+### 2. Main navigation
+Include:
+- Smart Orga logo.
+- Our Trips.
+- Why Choose Us.
+- About Us / Our Team.
+- FAQ.
+- Language selector.
+- Mobile navigation menu.
+
+The header should be responsive and optionally sticky.
+
+### 3. Hero section
+
+Use a premium hero layout inspired by the existing website.
+
+Include:
+- Strong promotional headline.
+- Supporting description.
+- Primary call-to-action.
+- Secondary call-to-action.
+- Featured trip card or image slider.
+- Authentic travel photographs.
+
+The administrator must be able to change:
+- Headline.
+- Description.
+- Background or featured image.
+- Featured trip.
+- Buttons and destinations.
+
+### 4. Trust indicators
+
+Display configurable statistics and trust indicators.
+
+Examples:
+- Number of organized trips.
+- Number of travelers.
+- Customer rating.
+- Years of experience.
+
+Never invent statistics. Use verified existing information or administrator-entered values.
+
+### 5. Travel categories
+
+Create configurable travel categories such as:
+- Nature & Hiking.
+- Desert & Adventure.
+- Beach & Relaxation.
+- Mountain & Trekking.
+- Camping & Bivouac.
+- Culture & Heritage.
+
+Allow administrators to add, edit, reorder, hide, or delete categories.
+
+### 6. Travel search and discovery
+
+Create a complete search and filtering section.
+
+Include:
+- Keyword search.
+- Destination or region.
+- Travel category.
+- Maximum budget.
+- Popular trips.
+- All trips.
+- Regional filters.
+
+Filters must work together correctly.
+
+### 7. Featured and available trips
+
+Display trips in responsive cards.
+
+### 8. Private and corporate trips
+
+Include a section for:
+- Private group trips.
+- Corporate trips.
+- Team building.
+- Customized itineraries.
+- Special travel requests.
+
+Provide a request-a-quote form.
+
+### 9. Why Choose Smart Orga?
+
+Create configurable benefit sections inspired by the existing website.
+
+Possible content:
+- Comfortable tourist transportation.
+- Carefully selected accommodation.
+- Professional guides and trip coordinators.
+- Transparent pricing.
+- Friendly group atmosphere.
+- Customer support.
+
+All claims must be editable.
+
+### 10. Our team
+
+Display team members with:
+- Photograph.
+- Full name.
+- Position.
+- Short biography.
+- Instagram link, if available.
+
+Administrators must manage the team without editing code.
+
+### 11. Our values
+
+Display the four fundamental values presented on the existing website, with editable titles, descriptions, and icons.
+
+### 12. Customer testimonials
+
+Create a testimonials section with:
+- Customer name.
+- Rating.
+- Review text.
+- Trip reference.
+- Date.
+- Optional photograph.
+
+Allow administrators to approve, publish, hide, or remove testimonials.
+
+Never generate fake customer reviews.
+
+### 13. Instagram gallery
+
+Create a configurable gallery of travel photographs.
+
+Do not make the website depend on an expensive or unreliable external Instagram API.
+
+Allow administrators to add, remove, reorder, and update gallery photographs manually.
+
+Include a link to the official Instagram account.
+
+### 14. FAQ
+
+Create an accordion-based FAQ with editable questions and answers in both languages.
+
+### 15. Footer
+
+Include:
+- Logo.
+- Company description.
+- Social links.
+- Destinations.
+- Navigation.
+- WhatsApp numbers.
+- Email address.
+- Location.
+- General terms and conditions.
+- Privacy policy.
+- Copyright.
+
+All information must be editable from the dashboard.
+
+---
+
+# 6. TRIP LISTING AND TRIP CARDS
+
+This section is extremely important.
+
+Maintain approximately the same visual identity and overall card design as the existing Smart Orga website.
+
+Improve the design without changing its recognizable character.
+
+Each trip card should support:
+
+- Main promotional poster or image.
+- Image gallery indicator.
+- Trip category.
+- Popular or featured badge.
+- Destination.
+- Trip title.
+- Duration.
+- Departure frequency or date.
+- Available departure cities.
+- Group size, when applicable.
+- Starting price.
+- Previous price and discount, when applicable.
+- Short description.
+- Program button.
+- WhatsApp reservation button.
+
+The card design must be consistent across desktop and mobile.
+
+### Important: Do not use the old trip modal as the main trip details interface.
+
+When a visitor clicks a trip or its "Programme" button, navigate to a dedicated trip details page.
+
+Use a clean URL structure, for example:
+
+/sejours/voyage-ouzoud
+
+Each trip must have its own SEO-friendly URL and individual metadata.
+
+The listing page should remain easy to browse, with working filters and pagination or efficient progressive loading.
+
+---
+
+# 7. DEDICATED TRIP DETAILS PAGE
+
+Every trip must have its own dynamic details page.
+
+Create a premium layout inspired by professional travel booking platforms.
+
+### Required sections
+
+1. Breadcrumb navigation.
+2. Trip category.
+3. Trip title.
+4. Destination.
+5. Image gallery.
+6. Full-screen image viewing.
+7. Duration.
+8. Departure dates and frequency.
+9. Departure cities and meeting points.
+10. Group size.
+11. Detailed trip description.
+12. Complete daily itinerary.
+13. Included services.
+14. Excluded services.
+15. Accommodation details.
+16. Transportation details.
+17. Price options.
+18. Special offers.
+19. Cancellation and refund policy.
+20. Important travel information.
+21. Customer reviews related to the trip, when available.
+22. Similar trips.
+23. WhatsApp booking action.
+
+### Pricing flexibility
+
+Some trips may have several pricing options.
+
+For example:
+- Bus package.
+- Bus package with additional services.
+- Airplane package.
+- Standard package.
+- VIP package.
+
+Allow each trip to have its own flexible pricing structure.
+
+Do not force all trips into a single pricing format.
+
+### Sticky booking area
+
+On desktop, provide an attractive booking panel where appropriate.
+
+On mobile, provide a compact sticky booking area that does not cover important content.
+
+The booking button must work.
+
+### Dynamic trip management
+
+Every section must be populated from Supabase data.
+
+Do not create separate hardcoded pages for every trip.
+
+Administrators must be able to create and manage unlimited trips through the dashboard.
+
+---
+
+# 8. RESERVATION REQUEST SYSTEM
+
+Implement a real reservation inquiry system.
+
+The website should allow visitors to submit a booking request without requiring them to create an account.
+
+### Reservation form fields
+
+- Full name.
+- Phone number.
+- Email address.
+- Selected trip.
+- Departure date or preferred departure.
+- Departure city.
+- Number of travelers.
+- Selected pricing option, if applicable.
+- Additional notes.
+- Acceptance of privacy terms.
+
+Add proper validation and clear error messages.
+
+### Booking workflow
+
+When a visitor submits a reservation request:
+
+1. Validate all submitted information.
+2. Store the reservation request in Supabase.
+3. Generate a unique booking reference.
+4. Send an email notification to the configured agency email using Resend.
+5. Show a clear success confirmation to the visitor.
+6. Optionally provide a WhatsApp contact action.
+
+### Email notifications
+
+Create professional HTML email templates in French and Arabic.
+
+Send the agency notification to the administrator-configured email address.
+
+The notification should contain:
+- Booking reference.
+- Customer details.
+- Trip name.
+- Selected date.
+- Departure city.
+- Number of travelers.
+- Price option.
+- Additional notes.
+- Direct link to the booking inside the admin dashboard.
+
+Optionally send a confirmation email to the customer.
+
+### Important
+
+A booking request is not a confirmed paid reservation.
+
+Clearly distinguish between:
+- New request.
+- Contacted.
+- Pending confirmation.
+- Confirmed.
+- Cancelled.
+- Completed.
+
+Do not implement online payments unless explicitly requested in a future phase.
+
+### Private trip quotation form
+
+Create a separate form for customized travel requests.
+
+Include:
+- Name.
+- Contact information.
+- Group size.
+- Desired destination.
+- Preferred dates.
+- Budget.
+- Type of trip.
+- Additional requirements.
+
+Save requests in Supabase and notify the agency through Resend.
+
+### Email reliability
+
+Implement:
+- Server-side email sending.
+- Environment-based Resend API key.
+- Error handling.
+- Email delivery status.
+- Retry-safe handling where appropriate.
+- Protection against duplicate submissions.
+
+Never expose the Resend API key in frontend JavaScript.
+
+---
+
+# 9. COMPLETE ADMINISTRATIVE DASHBOARD
+
+## Route
+
+The dashboard must be accessible from:
+
+/admin
+
+It must belong to the same website and use the same deployment.
+
+It is not a separate application.
+
+Build a professional administration interface with a modern sidebar, top navigation, responsive layout, and clear workflows.
+
+This dashboard must provide comprehensive control over the entire public website.
+
+It is one of the most important parts of this project.
+
+### A. Authentication and access control
+
+Implement Supabase Authentication.
+
+Requirements:
+- Secure administrator login.
+- Protected admin routes.
+- Session persistence.
+- Logout.
+- Password recovery.
+- Role-based permissions architecture.
+- No public access to administrative data.
+- Secure server-side authorization for privileged actions.
+
+Only authorized administrators may access administrative functions.
+
+Do not rely on hiding frontend elements as a security mechanism.
+
+### B. Dashboard overview
+
+Create a complete analytics dashboard.
+
+Display:
+- Total published trips.
+- Draft trips.
+- Total booking requests.
+- New booking requests.
+- Confirmed reservations.
+- Cancelled requests.
+- Total visitors, when measurable.
+- Popular trips.
+- Most visited destinations.
+- Booking request trends.
+- Monthly performance.
+- Recent administrative activity.
+
+Provide date filters:
+- Today.
+- Last 7 days.
+- Last 30 days.
+- Last 90 days.
+- Custom range.
+
+Avoid unnecessary database queries and expensive analytics operations.
+
+Use aggregated queries and caching where appropriate.
+
+### C. Trip management
+
+Full CRUD functionality:
+
+- Create trips.
+- Edit trips.
+- Duplicate trips.
+- Delete trips.
+- Publish and unpublish trips.
+- Mark as featured.
+- Mark as popular.
+- Manage trip categories.
+- Manage destination information.
+- Manage departure dates.
+- Manage prices.
+- Manage discounts.
+- Manage group capacity.
+- Manage departure cities.
+- Manage itinerary.
+- Manage included and excluded services.
+- Manage cancellation policies.
+- Manage image galleries.
+- Manage SEO information.
+
+Provide draft and published states.
+
+Add confirmation dialogs for destructive actions.
+
+### D. Booking management
+
+Create a complete booking management interface.
+
+Display:
+- Customer name.
+- Phone.
+- Email.
+- Trip.
+- Departure date.
+- Travelers.
+- Booking reference.
+- Submission date.
+- Current status.
+
+Allow administrators to:
+- View complete booking details.
+- Change booking status.
+- Add internal notes.
+- Search and filter requests.
+- Filter by trip and date.
+- Export booking data to CSV.
+- Open customer WhatsApp conversation.
+- Open customer email.
+- View booking history.
+
+Provide a clear workflow for handling incoming requests.
+
+### E. Destination management
+
+Allow administrators to:
+- Create destinations.
+- Edit destination descriptions.
+- Add images.
+- Organize destinations by region.
+- Manage destination categories.
+- Publish or hide destinations.
+
+### F. Categories management
+
+Allow full management of travel categories, icons, translations, ordering, and visibility.
+
+### G. Homepage management
+
+The administrator must control the homepage without editing source code.
+
+Allow management of:
+- Hero title.
+- Hero description.
+- Hero images.
+- Featured trips.
+- Promotional banners.
+- Trust indicators.
+- Statistics.
+- Travel categories.
+- Benefit sections.
+- Team sections.
+- Testimonials.
+- Instagram gallery.
+- Homepage section visibility.
+- Section ordering.
+
+### H. Team management
+
+Create, edit, reorder, publish, hide, and delete team members.
+
+### I. Testimonials management
+
+Allow:
+- Adding testimonials.
+- Approving submitted reviews.
+- Editing review content.
+- Managing ratings.
+- Publishing and hiding reviews.
+
+### J. FAQ management
+
+Create, edit, translate, reorder, publish, and delete FAQ entries.
+
+### K. Gallery management
+
+Manage gallery photographs and their display order.
+
+### L. Website settings
+
+Provide centralized settings for:
+- Logo.
+- Favicon.
+- Company name.
+- Contact details.
+- WhatsApp numbers.
+- Email addresses.
+- Social media links.
+- Address.
+- Default language.
+- Available languages.
+- Currency.
+- SEO defaults.
+- Footer content.
+- Legal pages.
+- Booking settings.
+- Email notification settings.
+
+### M. SEO management
+
+Allow editing:
+- Page title.
+- Meta description.
+- Open Graph image.
+- Canonical URL where appropriate.
+- Social sharing information.
+
+Generate appropriate sitemap and robots.txt.
+
+### N. Media library
+
+Create a centralized media management system.
+
+Administrators should be able to:
+- Upload images.
+- Preview images.
+- Rename images.
+- Organize images into folders or collections.
+- Add alt text.
+- Replace images.
+- Delete unused images safely.
+- Reuse existing uploaded images.
+- Select images from a visual media library.
+
+Do not upload duplicate files unnecessarily.
+
+### O. Administrative activity log
+
+Track important actions such as:
+- Creating a trip.
+- Editing a trip.
+- Publishing or unpublishing content.
+- Changing booking status.
+- Changing website settings.
+- Uploading or deleting media.
+
+Store useful information about the administrator, action, affected record, and timestamp.
+
+### P. Admin usability
+
+Make the dashboard:
+- Fast.
+- Responsive.
+- Easy to understand.
+- Suitable for desktop and mobile.
+- Consistent across all modules.
+
+Use reusable tables, forms, filters, dialogs, status badges, and notification components.
+
+---
+
+# 10. IMAGE OPTIMIZATION AND STORAGE
+
+Image management is a critical requirement.
+
+The website must not consume unnecessary hosting, bandwidth, storage, or processing resources.
+
+Use Supabase Storage for website images.
+
+### Image upload pipeline
+
+Before uploading images:
+
+1. Validate file type.
+2. Validate file size.
+3. Resize oversized images.
+4. Compress images.
+5. Preserve visual quality.
+6. Convert to WebP when appropriate.
+7. Support AVIF where compatible and beneficial.
+8. Generate suitable thumbnail versions.
+9. Preserve the original when necessary for future editing or recovery.
+
+Provide a preview before publishing.
+
+Allow the administrator to adjust image quality and crop positioning when useful.
+
+Never compress already optimized files repeatedly without reason.
+
+### Image delivery
+
+Implement:
+- Lazy loading.
+- Responsive image sizes.
+- Appropriate srcset and sizes.
+- Modern formats.
+- Thumbnail loading.
+- Aspect ratio preservation.
+- Image placeholders.
+- Priority loading only for important above-the-fold images.
+
+### Important performance rules
+
+Do not download every trip image when the homepage opens.
+
+Do not load every gallery image at once.
+
+Load only the images needed for the current page and viewport.
+
+Use thumbnails in listing cards and higher-resolution images only on demand.
+
+Full-resolution images should load when a visitor opens the gallery or requests full-screen viewing.
+
+Use pagination or progressive loading for large image collections.
+
+Avoid unnecessary image downloads when visitors change filters.
+
+### Storage organization
+
+Organize media by purpose, such as:
+- Trips.
+- Destinations.
+- Team.
+- Testimonials.
+- Homepage.
+- Gallery.
+- Branding.
+
+Keep image references in the database and image files in Storage.
+
+Do not store binary image data directly in PostgreSQL.
+
+---
+
+# 11. PERFORMANCE AND FREE-TIER RESOURCE OPTIMIZATION
+
+This is a major project requirement.
+
+Design the application to minimize unnecessary consumption of Vercel, Supabase, and third-party free-tier quotas.
+
+Do not sacrifice user experience or data integrity to reduce usage.
+
+### Database efficiency
+
+- Fetch only required columns.
+- Avoid SELECT * for large datasets.
+- Avoid repeated queries.
+- Use pagination.
+- Use indexes for frequently queried fields.
+- Use efficient joins and aggregated queries.
+- Cache stable public content.
+- Avoid polling when unnecessary.
+- Avoid database requests for locally available information.
+- Do not fetch the entire database to render a page.
+
+### Frontend performance
+
+- Code splitting.
+- Lazy loading of routes.
+- Lazy loading of non-critical components.
+- Reusable components.
+- Avoid unnecessary React re-renders.
+- Avoid excessive dependencies.
+- Use efficient state management.
+- Optimize JavaScript bundle size.
+
+### Caching
+
+Use appropriate caching for public content and images.
+
+Do not cache private booking information or administrative data in public caches.
+
+Ensure content updates invalidate or refresh relevant cached content.
+
+### Avoid unnecessary external services
+
+Do not introduce paid services unless essential and explicitly approved.
+
+Do not add unnecessary tracking scripts.
+
+Do not use a third-party image CDN if Supabase Storage and the available hosting capabilities are sufficient.
+
+---
+
+# 12. PWA — PROGRESSIVE WEB APP
+
+Implement PWA functionality.
+
+The website should be installable on compatible Android and desktop devices.
+
+Include:
+- Web app manifest.
+- Application icons.
+- Theme color.
+- Installability.
+- Service worker.
+- Appropriate caching strategy.
+- Offline fallback page.
+
+Cache the application shell and selected public static assets.
+
+Do not cache sensitive administrative data, authentication tokens, or private booking information in a way that exposes them.
+
+Do not promise full offline booking functionality unless it is implemented safely.
+
+Ensure new website versions update correctly.
+
+---
+
+# 13. RECENTLY VIEWED TRIPS
+
+Implement a recently viewed trips feature.
+
+Important: this must use local browser storage, not additional Supabase database requests.
+
+When a visitor views a trip:
+- Save its identifier locally.
+- Store the visit timestamp.
+- Keep a limited number of recent items.
+- Avoid duplicate entries.
+- Display recently viewed trips in a suitable section.
+
+Use localStorage or an appropriate local storage mechanism.
+
+Provide a safe fallback if local storage is unavailable.
+
+Respect user privacy and avoid storing sensitive personal information.
+
+---
+
+# 14. ACCESSIBILITY
+
+Follow practical WCAG 2.2 AA accessibility principles.
+
+Implement:
+- Semantic HTML.
+- Proper heading hierarchy.
+- Keyboard navigation.
+- Visible focus indicators.
+- Accessible forms.
+- Labels and error messages.
+- Appropriate image alt text.
+- Accessible dialogs.
+- Sufficient color contrast.
+- Screen reader support.
+- Reduced motion preferences.
+- Correct language and direction attributes.
+
+Ensure Arabic RTL accessibility as well as French LTR accessibility.
+
+---
+
+# 15. SEO AND DISCOVERABILITY
+
+Implement technical SEO properly.
+
+Requirements:
+- SEO-friendly trip URLs.
+- Unique page titles.
+- Meta descriptions.
+- Canonical URLs.
+- Open Graph metadata.
+- Social sharing images.
+- Sitemap.
+- Robots.txt.
+- Structured data where appropriate.
+- Breadcrumbs.
+- Proper image alt text.
+- Correct language metadata.
+- Internal links.
+
+Use suitable structured data for travel offers and organization information only when supported by real data.
+
+Do not create fake ratings or misleading structured data.
+
+Ensure trip detail pages can be indexed by search engines.
+
+---
+
+# 16. SECURITY AND DATA PROTECTION
+
+Treat security as a core requirement.
+
+### Supabase security
+
+Implement:
+- Row Level Security for all sensitive tables.
+- Public read access only to published content.
+- Private access to booking records.
+- Administrator-only write access.
+- Proper ownership and role checks.
+- Safe database functions.
+- Input validation.
+- Server-side authorization.
+
+Never expose the Supabase service role key in frontend code.
+
+Never rely exclusively on client-side permission checks.
+
+### Form security
+
+Protect public forms against:
+- Spam.
+- Automated submissions.
+- Duplicate submissions.
+- Invalid data.
+- Oversized uploads.
+- Malicious input.
+
+Use appropriate rate limiting and validation.
+
+### Data protection
+
+Collect only the personal data necessary for handling booking requests.
+
+Provide a privacy policy and appropriate consent mechanism.
+
+Do not expose customer details through public APIs.
+
+Ensure that administrative actions involving customer information are restricted.
+
+---
+
+# 17. DATABASE ARCHITECTURE
+
+Design a normalized and maintainable Supabase PostgreSQL schema.
+
+Possible main entities include:
+
+- profiles
+- admin_roles
+- site_settings
+- homepage_sections
+- translations
+- trips
+- trip_translations
+- trip_categories
+- destinations
+- departure_points
+- trip_departures
+- trip_pricing_options
+- trip_itinerary_days
+- trip_inclusions
+- trip_exclusions
+- trip_images
+- booking_requests
+- private_trip_requests
+- testimonials
+- team_members
+- faq_items
+- gallery_items
+- media_assets
+- activity_logs
+
+You may refine the schema where necessary.
+
+Avoid creating redundant tables or unnecessary complexity.
+
+Use:
+- UUID primary keys.
+- Foreign keys.
+- Appropriate indexes.
+- Timestamps.
+- Constraints.
+- Valid relationships.
+- Consistent naming.
+- Suitable deletion rules.
+
+Use database migrations to manage schema changes.
+
+Never silently drop existing production tables or data.
+
+Do not assume the database is empty without checking.
+
+Prepare an initial schema and migration plan.
+
+Document all required environment variables and Supabase configuration.
+
+---
+
+# 18. CONTACT AND WHATSAPP INTEGRATION
+
+Use the contact information found on the existing Smart Orga website as initial content, subject to administrator confirmation.
+
+Support multiple WhatsApp contact numbers.
+
+Allow the administrator to configure:
+- Main WhatsApp number.
+- Secondary WhatsApp number.
+- Default message.
+- Which number is used for different contact purposes.
+
+Booking buttons should generate relevant prefilled WhatsApp messages containing trip details where appropriate.
+
+Ensure correct international phone number formatting.
+
+Do not hardcode contact details throughout the application.
+
+---
+
+# 19. WEBSITE CONTENT AND LEGAL PAGES
+
+Create editable pages for:
+
+- About Smart Orga.
+- General terms and conditions.
+- Privacy policy.
+- Cancellation and refund policy.
+- Contact information.
+
+The legal pages must be editable through the admin dashboard.
+
+Do not invent legal certifications or claim legal compliance without verification.
+
+Use clear placeholders for any legal information that requires confirmation.
+
+---
+
+# 20. RESPONSIVE DESIGN AND DEVICE TESTING
+
+Build mobile-first but ensure excellent desktop presentation.
+
+Test at representative widths:
+
+- Small mobile: 320–375px.
+- Standard mobile: 390–430px.
+- Tablet: 768px.
+- Laptop: 1024–1440px.
+- Large desktop: 1600px and above.
+
+Ensure:
+- No horizontal overflow.
+- No overlapping components.
+- No broken images.
+- No clipped buttons.
+- Readable text.
+- Consistent card dimensions.
+- Functional menus.
+- Correct RTL behavior.
+- Responsive trip galleries.
+- Usable admin tables on mobile.
+
+The supplied mobile and desktop screenshots must both be used when making layout decisions.
+
+Do not simply scale the desktop layout down to mobile.
+
+---
+
+# 21. ERROR HANDLING AND RELIABILITY
+
+Implement clear loading, empty, success, and error states.
+
+Examples:
+- Loading trips.
+- No trips available.
+- No search results.
+- Booking submission successful.
+- Email delivery failure.
+- Image upload failure.
+- Authentication failure.
+- Network unavailable.
+
+Do not display fake success messages.
+
+If an email fails after a booking request is successfully stored, preserve the booking and allow safe notification retry.
+
+Avoid duplicate booking creation caused by repeated submissions.
+
+Provide meaningful error messages without exposing internal technical information.
+
+---
+
+# 22. DEVELOPMENT AND IMPLEMENTATION RULES
+
+Follow these rules throughout development.
+
+### Code quality
+
+- Use TypeScript consistently.
+- Use modular architecture.
+- Keep components reusable.
+- Separate frontend, backend, and data-access logic.
+- Centralize validation.
+- Centralize configuration.
+- Avoid giant components.
+- Avoid duplicated logic.
+- Avoid hardcoded business content.
+- Use clear naming.
+- Add comments where they improve maintainability.
+
+### Real functionality
+
+Do not build decorative controls that do nothing.
+
+Every button, form, menu, filter, upload action, dashboard control, and navigation link must have its intended behavior.
+
+Do not use fake data as if it were real production data.
+
+Demo content must be clearly identified.
+
+Do not implement mock booking submissions as a replacement for the real Supabase workflow.
+
+Do not leave important functions as TODO placeholders.
+
+### GitHub and deployment
+
+Prepare the project for GitHub version control and Vercel deployment.
+
+Include:
+- Clean project structure.
+- README.
+- Installation instructions.
+- Environment variable documentation.
+- Supabase setup instructions.
+- Migration instructions.
+- Resend setup instructions.
+- Vercel deployment instructions.
+
+Never commit secrets or API keys.
+
+---
+
+# 23. IMPLEMENTATION PHASES
+
+Do not attempt to implement everything in one uncontrolled operation.
+
+Work through the following phases while maintaining one coherent architecture.
+
+## Phase 1 — Analysis and architecture
+
+- Inspect the existing project.
+- Review the supplied screenshots and logo.
+- Analyze the existing website.
+- Identify existing assets and content.
+- Define the design system.
+- Define the application architecture.
+- Define database entities and relationships.
+- Define the routes.
+- Identify security requirements.
+- Produce an implementation plan.
+
+Do not overwrite an existing project blindly.
+
+## Phase 2 — Frontend foundation
+
+Build:
+- Responsive design system.
+- Main navigation.
+- Footer.
+- French and Arabic language support.
+- Homepage.
+- Trip listing.
+- Search and filters.
+- Trip cards.
+- Dedicated trip details pages.
+
+## Phase 3 — Supabase integration
+
+Implement:
+- Database schema.
+- Migrations.
+- Authentication.
+- Storage.
+- RLS.
+- Data-access layer.
+- Dynamic public content.
+
+## Phase 4 — Admin dashboard
+
+Implement all administrative modules and connect them to the real database.
+
+## Phase 5 — Booking and email
+
+Implement:
+- Reservation requests.
+- Private trip requests.
+- Resend notifications.
+- Admin booking management.
+- Error handling.
+
+## Phase 6 — Optimization
+
+Implement:
+- Image compression.
+- Responsive image delivery.
+- Lazy loading.
+- Caching.
+- Performance optimization.
+- PWA.
+- Recently viewed trips.
+- Accessibility.
+
+## Phase 7 — Testing and deployment preparation
+
+Test:
+- All routes.
+- All forms.
+- Database operations.
+- Admin permissions.
+- RLS policies.
+- Image uploads.
+- Email delivery.
+- Language switching.
+- RTL layouts.
+- Mobile responsiveness.
+- SEO.
+- PWA.
+- Production build.
+
+Resolve critical errors before declaring the project complete.
+
+---
+
+# 24. FINAL ACCEPTANCE CRITERIA
+
+The project is not complete until all of the following are satisfied:
+
+1. The public website works in French and Arabic.
+2. Mobile and desktop layouts are both professionally implemented.
+3. The original Smart Orga brand identity is preserved.
+4. Trip cards retain the existing visual identity.
+5. Clicking a trip opens its own dedicated details page, not the old modal.
+6. All trip information is dynamically managed through Supabase.
+7. The /admin dashboard controls all major website content and settings.
+8. Administrator authentication and database permissions are secure.
+9. Booking requests are stored in Supabase.
+10. Booking notifications work through Resend.
+11. Image upload and optimization work.
+12. Public pages do not load unnecessary images or database data.
+13. Recently viewed trips use local storage.
+14. PWA installation and appropriate offline behavior work.
+15. Accessibility and SEO are implemented.
+16. The application builds successfully.
+17. Deployment documentation is complete.
+18. No critical errors remain.
+19. No fake functionality is presented as complete.
+20. No secrets are exposed.
+
+---
+
+# 25. IMPORTANT FINAL INSTRUCTIONS
+
+Build Smart Orga as a real business platform, not just a visually attractive demo.
+
+Prioritize:
+1. Reliability.
+2. Security.
+3. Performance.
+4. Maintainability.
+5. Excellent user experience.
+6. Professional visual quality.
+7. Efficient use of free-tier resources.
+
+Keep the architecture straightforward and avoid unnecessary overengineering.
+
+Preserve the original brand character while delivering a significant improvement in design and functionality.
+
+Do not remove existing useful features without a reason.
+
+Do not invent business content.
+
+Do not deploy changes to a live production database or perform destructive migrations without explicit authorization.
+
+If a required external service or credential is unavailable, implement the appropriate integration structure, clearly document what configuration is missing, and never pretend the integration is operational.
+
+**Start by analyzing the supplied references and the existing project, then present the proposed architecture, database structure, page hierarchy, and implementation roadmap. After that, begin implementing the project in coherent phases.**
+
+The final objective is to deliver a complete, secure, high-performance, bilingual Smart Orga website with a powerful administration dashboard that allows the agency to manage practically every aspect of its online presence without editing code.

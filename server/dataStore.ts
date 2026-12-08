@@ -1,0 +1,250 @@
+import crypto from 'crypto';
+import fs from 'fs/promises';
+import path from 'path';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type {
+  ActivityLog,
+  IntegrationStatus,
+  MediaAsset,
+  MediaFolder,
+} from '../src/types/smartorga.ts';
+import { createInitialSeedData, type PersistentDatabase } from './seedData.ts';
+
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_FILE = path.join(DATA_DIR, 'smartorga-store.json');
+const UPLOADS_ROOT = path.resolve(process.cwd(), 'public', 'uploads');
+
+let cachedDb: PersistentDatabase | null = null;
+
+export function getSupabaseAdminClient(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
+export function getIntegrationStatus(): IntegrationStatus {
+  const hasSupaDb = Boolean(
+    process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+  );
+  const hasSupaClient = Boolean(
+    process.env.VITE_SUPABASE_URL?.trim() && process.env.VITE_SUPABASE_ANON_KEY?.trim(),
+  );
+  const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
+  return {
+    supabaseDatabase: hasSupaDb,
+    supabaseAuth: hasSupaDb && hasSupaClient,
+    supabaseStorage: hasSupaDb,
+    resendEmail: hasResend,
+    storageMode: hasSupaDb ? 'supabase' : 'local_preview',
+  };
+}
+
+export async function getDatabase(): Promise<PersistentDatabase> {
+  if (cachedDb) return cachedDb;
+  try {
+    const raw = await fs.readFile(DATA_FILE, 'utf8');
+    cachedDb = JSON.parse(raw) as PersistentDatabase;
+    return cachedDb;
+  } catch {
+    const seed = createInitialSeedData();
+    await saveDatabase(seed);
+    return seed;
+  }
+}
+
+export async function saveDatabase(db: PersistentDatabase): Promise<void> {
+  cachedDb = db;
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const tmpFile = `${DATA_FILE}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fs.writeFile(tmpFile, JSON.stringify(db, null, 2), 'utf8');
+  await fs.rename(tmpFile, DATA_FILE);
+}
+
+export async function appendActivityLog(
+  db: PersistentDatabase,
+  actorEmail: string,
+  action: string,
+  entityType: string,
+  details: string,
+  entityId?: string,
+): Promise<ActivityLog> {
+  const entry: ActivityLog = {
+    id: crypto.randomUUID(),
+    actorEmail,
+    action,
+    entityType,
+    entityId,
+    details,
+    createdAt: new Date().toISOString(),
+  };
+  db.activityLogs.unshift(entry);
+  if (db.activityLogs.length > 250) {
+    db.activityLogs = db.activityLogs.slice(0, 250);
+  }
+
+  // Mirror audit log to Supabase when configured
+  const supa = getSupabaseAdminClient();
+  if (supa) {
+    await supa
+      .from('activity_logs')
+      .insert({
+        actor_email: entry.actorEmail,
+        action: entry.action,
+        entity_type: entry.entityType,
+        entity_id: entry.entityId || null,
+        details: entry.details,
+      })
+      .then(() => undefined, () => undefined);
+  }
+  return entry;
+}
+
+const ALLOWED_FOLDERS: MediaFolder[] = [
+  'trips',
+  'destinations',
+  'team',
+  'testimonials',
+  'homepage',
+  'gallery',
+  'branding',
+];
+
+const MIME_TO_EXT: Record<string, string> = {
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+};
+
+export async function persistUploadedImage(params: {
+  fileName: string;
+  folder: MediaFolder;
+  mimeType: string;
+  base64Data: string;
+  thumbBase64Data?: string;
+  altFr: string;
+  altAr: string;
+  width: number;
+  height: number;
+  sha256Hash: string;
+}): Promise<MediaAsset> {
+  if (!ALLOWED_FOLDERS.includes(params.folder)) {
+    throw new Error('Dossier média non autorisé.');
+  }
+  const ext = MIME_TO_EXT[params.mimeType];
+  if (!ext) {
+    throw new Error('Format d’image non pris en charge (WebP, AVIF, JPEG, PNG uniquement).');
+  }
+
+  const buffer = Buffer.from(params.base64Data, 'base64');
+  if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+    throw new Error('La taille de l’image doit être inférieure à 5 Mo.');
+  }
+  const thumbBuffer = params.thumbBase64Data
+    ? Buffer.from(params.thumbBase64Data, 'base64')
+    : buffer;
+
+  const safeBase = params.fileName
+    .toLowerCase()
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-z0-9-_]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 50) || 'image';
+  const uniqueSuffix = crypto.randomBytes(4).toString('hex');
+  const mainFileName = `${safeBase}-${uniqueSuffix}.${ext}`;
+  const thumbFileName = `${safeBase}-${uniqueSuffix}-thumb.${ext}`;
+  const storagePath = `${params.folder}/${mainFileName}`;
+  const thumbStoragePath = `${params.folder}/${thumbFileName}`;
+
+  const supa = getSupabaseAdminClient();
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'smartorga-media';
+
+  if (supa) {
+    const mainUp = await supa.storage.from(bucket).upload(storagePath, buffer, {
+      contentType: params.mimeType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+    if (!mainUp.error) {
+      await supa.storage.from(bucket).upload(thumbStoragePath, thumbBuffer, {
+        contentType: params.mimeType,
+        cacheControl: '31536000',
+        upsert: false,
+      });
+      const { data: mainPub } = supa.storage.from(bucket).getPublicUrl(storagePath);
+      const { data: thumbPub } = supa.storage.from(bucket).getPublicUrl(thumbStoragePath);
+      return {
+        id: crypto.randomUUID(),
+        fileName: mainFileName,
+        storagePath,
+        publicUrl: mainPub.publicUrl,
+        thumbnailUrl: thumbPub.publicUrl,
+        folder: params.folder,
+        altFr: params.altFr,
+        altAr: params.altAr,
+        mimeType: params.mimeType,
+        sizeBytes: buffer.length,
+        width: params.width,
+        height: params.height,
+        sha256Hash: params.sha256Hash,
+        createdAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  // Confined local storage fallback inside public/uploads/<folder>
+  const targetDir = path.resolve(UPLOADS_ROOT, params.folder);
+  if (!targetDir.startsWith(UPLOADS_ROOT + path.sep)) {
+    throw new Error('Chemin de stockage invalide.');
+  }
+  await fs.mkdir(targetDir, { recursive: true });
+
+  const mainAbs = path.resolve(targetDir, mainFileName);
+  const thumbAbs = path.resolve(targetDir, thumbFileName);
+  if (!mainAbs.startsWith(targetDir + path.sep) || !thumbAbs.startsWith(targetDir + path.sep)) {
+    throw new Error('Chemin de fichier invalide.');
+  }
+
+  await fs.writeFile(mainAbs, buffer);
+  await fs.writeFile(thumbAbs, thumbBuffer);
+
+  return {
+    id: crypto.randomUUID(),
+    fileName: mainFileName,
+    storagePath,
+    publicUrl: `/uploads/${params.folder}/${mainFileName}`,
+    thumbnailUrl: `/uploads/${params.folder}/${thumbFileName}`,
+    folder: params.folder,
+    altFr: params.altFr,
+    altAr: params.altAr,
+    mimeType: params.mimeType,
+    sizeBytes: buffer.length,
+    width: params.width,
+    height: params.height,
+    sha256Hash: params.sha256Hash,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export async function removeStoredImageIfLocal(asset: MediaAsset): Promise<void> {
+  const supa = getSupabaseAdminClient();
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'smartorga-media';
+  if (supa && asset.publicUrl.startsWith('http')) {
+    await supa.storage.from(bucket).remove([asset.storagePath]).catch(() => undefined);
+    return;
+  }
+  if (asset.publicUrl.startsWith('/uploads/')) {
+    const rel = asset.publicUrl.slice('/uploads/'.length);
+    const resolved = path.resolve(UPLOADS_ROOT, rel);
+    if (resolved.startsWith(UPLOADS_ROOT + path.sep)) {
+      await fs.unlink(resolved).catch(() => undefined);
+    }
+  }
+}
+
+export function generateBookingReference(prefix: 'SO' | 'PV'): string {
+  const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+  const randPart = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `${prefix}-${datePart}-${randPart}`;
+}

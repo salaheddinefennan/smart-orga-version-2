@@ -1,0 +1,6 @@
+{
+  "name": "Smart Orga",
+  "description": "Agence de voyages marocaine spécialisée dans les voyages organisés en groupe, circuits au Maroc et séjours privés sur-mesure.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
