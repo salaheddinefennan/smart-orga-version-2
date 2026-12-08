@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
-import { Copy, Edit3, ExternalLink, Plus, Save, Trash2, X } from 'lucide-react';
+import { Copy, Edit3, ExternalLink, Layers, Plus, Save, Trash2, X } from 'lucide-react';
 import { SmartImage } from '../components/SmartImage';
-import type { Destination, MediaAsset, Trip, TripCategory } from '../types/smartorga';
+import { useSite } from '../context/SiteContext';
+import type {
+  Destination,
+  HomepageTravelSection,
+  MediaAsset,
+  Trip,
+  TripCategory,
+  TripImageDisplayMode,
+} from '../types/smartorga';
 import { useAdminAuth } from './AdminAuthContext';
 
 interface AdminTripsTabProps {
@@ -9,11 +17,16 @@ interface AdminTripsTabProps {
   categories: TripCategory[];
   destinations: Destination[];
   media: MediaAsset[];
+  travelSections?: HomepageTravelSection[];
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
-function createBlankTrip(categories: TripCategory[], destinations: Destination[], media: MediaAsset[]): Omit<Trip, 'id' | 'viewCount' | 'createdAt' | 'updatedAt'> {
+function createBlankTrip(
+  categories: TripCategory[],
+  destinations: Destination[],
+  media: MediaAsset[],
+): Omit<Trip, 'id' | 'viewCount' | 'createdAt' | 'updatedAt'> {
   const defaultImg = media[0]?.publicUrl || '/src/assets/images/hero_imlil_agafay_1796692158384.jpg';
   return {
     slug: `nouveau-sejour-${Date.now().toString().slice(-4)}`,
@@ -23,6 +36,9 @@ function createBlankTrip(categories: TripCategory[], destinations: Destination[]
     status: 'draft',
     isFeatured: false,
     isPopular: false,
+    isAvailable: true,
+    imageDisplayMode: 'cover',
+    nextDepartureDate: '',
     titleFr: '',
     titleAr: '',
     locationLabelFr: '',
@@ -93,13 +109,17 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
   categories,
   destinations,
   media,
+  travelSections = [],
   onRefresh,
   onNotify,
 }) => {
+  const { lang } = useSite();
+  const isAr = lang === 'ar';
   const { adminFetch } = useAdminAuth();
 
   const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   const [draft, setDraft] = useState<Omit<Trip, 'id' | 'viewCount' | 'createdAt' | 'updatedAt'> | null>(null);
+  const [assignedSectionIds, setAssignedSectionIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Trip | null>(null);
@@ -110,11 +130,30 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
     if (trip) {
       const { id: _id, viewCount: _vc, createdAt: _ca, updatedAt: _ua, ...rest } = trip;
       setEditingId(trip.id);
-      setDraft(JSON.parse(JSON.stringify(rest)));
+      setDraft(
+        JSON.parse(
+          JSON.stringify({
+            isAvailable: true,
+            imageDisplayMode: 'cover',
+            nextDepartureDate: '',
+            ...rest,
+          }),
+        ),
+      );
+      setAssignedSectionIds(
+        travelSections.filter((s) => s.tripIds.includes(trip.id)).map((s) => s.id),
+      );
     } else {
       setEditingId('new');
       setDraft(createBlankTrip(categories, destinations, media));
+      setAssignedSectionIds([]);
     }
+  };
+
+  const toggleSectionAssignment = (sectionId: string) => {
+    setAssignedSectionIds((prev) =>
+      prev.includes(sectionId) ? prev.filter((id) => id !== sectionId) : [...prev, sectionId],
+    );
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -125,6 +164,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
     try {
       const cleaned = {
         ...draft,
+        nextDepartureDate: draft.nextDepartureDate || null,
         highlightsFr: draft.highlightsFr.filter(Boolean),
         highlightsAr: draft.highlightsAr.filter(Boolean),
         inclusionsFr: draft.inclusionsFr.filter(Boolean),
@@ -139,13 +179,46 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
       });
       const json = await resp.json();
       if (!resp.ok) {
-        setErrorMsg(json.error || 'Vérifiez les champs obligatoires (FR et AR).');
+        setErrorMsg(
+          json.error ||
+            (isAr ? 'يرجى التحقق من الحقول الإلزامية بالفرنسية والعربية.' : 'Vérifiez les champs obligatoires (FR et AR).'),
+        );
         return;
       }
+
+      const savedTripId: string | undefined = json.trip?.id || (isNew ? undefined : editingId || undefined);
+      if (savedTripId && travelSections.length > 0) {
+        const sectionUpdates = travelSections.filter((sec) => {
+          const currentlyIn = sec.tripIds.includes(savedTripId);
+          const shouldBeIn = assignedSectionIds.includes(sec.id);
+          return currentlyIn !== shouldBeIn;
+        });
+
+        for (const sec of sectionUpdates) {
+          const shouldBeIn = assignedSectionIds.includes(sec.id);
+          const nextTripIds = shouldBeIn
+            ? [...sec.tripIds, savedTripId]
+            : sec.tripIds.filter((id) => id !== savedTripId);
+          const { id: _sid, createdAt: _sc, updatedAt: _su, viewCount: _sv, ...secPayload } = sec;
+          await adminFetch(`/api/admin/travel-sections/${sec.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({ ...secPayload, tripIds: nextTripIds }),
+          });
+        }
+      }
+
       await onRefresh();
       setEditingId(null);
       setDraft(null);
-      onNotify(isNew ? 'Nouveau séjour créé.' : 'Séjour mis à jour.');
+      onNotify(
+        isNew
+          ? isAr
+            ? 'تم إنشاء الرحلة الجديدة.'
+            : 'Nouveau séjour créé.'
+          : isAr
+            ? 'تم تحديث الرحلة.'
+            : 'Séjour mis à jour.',
+      );
     } finally {
       setSaving(false);
     }
@@ -155,7 +228,11 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
     const resp = await adminFetch(`/api/admin/trips/${trip.id}/duplicate`, { method: 'POST' });
     if (resp.ok) {
       await onRefresh();
-      onNotify(`Séjour « ${trip.titleFr} » dupliqué en brouillon.`);
+      onNotify(
+        isAr
+          ? `تم نسخ « ${trip.titleAr || trip.titleFr} » كمسودة.`
+          : `Séjour « ${trip.titleFr} » dupliqué en brouillon.`,
+      );
     }
   };
 
@@ -166,7 +243,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
       const resp = await adminFetch(`/api/admin/trips/${pendingDelete.id}`, { method: 'DELETE' });
       if (resp.ok) {
         await onRefresh();
-        onNotify('Séjour supprimé.');
+        onNotify(isAr ? 'تم حذف الرحلة.' : 'Séjour supprimé.');
       }
     } finally {
       setDeleting(false);
@@ -183,7 +260,11 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
     });
     if (resp.ok) {
       await onRefresh();
-      onNotify(`Séjour passé en statut : ${nextStatus === 'published' ? 'Publié' : 'Brouillon'}.`);
+      onNotify(
+        isAr
+          ? `تم تغيير حالة الرحلة إلى: ${nextStatus === 'published' ? 'منشورة' : 'مسودة'}.`
+          : `Séjour passé en statut : ${nextStatus === 'published' ? 'Publié' : 'Brouillon'}.`,
+      );
     }
   };
 
@@ -192,7 +273,13 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
       <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h2 className="text-base font-bold text-slate-900">
-            {editingId === 'new' ? 'Créer un nouveau séjour' : `Modifier : ${draft.titleFr}`}
+            {editingId === 'new'
+              ? isAr
+                ? 'إنشاء رحلة جديدة'
+                : 'Créer un nouveau séjour'
+              : isAr
+                ? `تعديل: ${draft.titleAr || draft.titleFr}`
+                : `Modifier : ${draft.titleFr}`}
           </h2>
           <button
             type="button"
@@ -202,7 +289,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
             }}
             className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
           >
-            <X className="w-4 h-4" /> Fermer
+            <X className="w-4 h-4" /> {isAr ? 'إغلاق' : 'Fermer'}
           </button>
         </div>
 
@@ -215,7 +302,9 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
         {/* Core Identification & Publishing */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Slug URL (/sejours/...)</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isAr ? 'الرابط المختصر (/sejours/...)' : 'Slug URL (/sejours/...)'}
+            </label>
             <input
               type="text"
               required
@@ -226,62 +315,148 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Statut</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isAr ? 'الحالة' : 'Statut'}
+            </label>
             <select
               value={draft.status}
               onChange={(e) => setDraft({ ...draft, status: e.target.value as 'draft' | 'published' })}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             >
-              <option value="published">Publié</option>
-              <option value="draft">Brouillon</option>
+              <option value="published">{isAr ? 'منشور' : 'Publié'}</option>
+              <option value="draft">{isAr ? 'مسودة' : 'Brouillon'}</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Catégorie</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isAr ? 'الفئة' : 'Catégorie'}
+            </label>
             <select
               value={draft.categorySlug}
               onChange={(e) => setDraft({ ...draft, categorySlug: e.target.value })}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             >
               {categories.map((c) => (
-                <option key={c.id} value={c.slug}>{c.nameFr}</option>
+                <option key={c.id} value={c.slug}>{isAr ? c.nameAr : c.nameFr}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Région</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isAr ? 'المنطقة' : 'Région'}
+            </label>
             <select
               value={draft.regionKey}
               onChange={(e) => setDraft({ ...draft, regionKey: e.target.value as Trip['regionKey'] })}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             >
-              <option value="atlas">Région de l’Atlas</option>
-              <option value="desert">Désert du Maroc</option>
-              <option value="north">Nord du Maroc</option>
-              <option value="south">Sud du Maroc</option>
-              <option value="abroad">Voyage à l’étranger</option>
+              <option value="atlas">{isAr ? 'جهة الأطلس' : 'Région de l’Atlas'}</option>
+              <option value="desert">{isAr ? 'الصحراء المغربية' : 'Désert du Maroc'}</option>
+              <option value="north">{isAr ? 'شمال المغرب' : 'Nord du Maroc'}</option>
+              <option value="south">{isAr ? 'جنوب المغرب' : 'Sud du Maroc'}</option>
+              <option value="abroad">{isAr ? 'رحلات دولية' : 'Voyage à l’étranger'}</option>
             </select>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-6 text-xs">
-          <label className="inline-flex items-center gap-2 cursor-pointer">
+        {/* Display Mode, Next Departure Date & Flags */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isAr ? 'وضع عرض الصورة (بطاقة مربعة 1:1)' : 'Affichage image (carte carrée 1:1)'}
+            </label>
+            <select
+              value={draft.imageDisplayMode || 'cover'}
+              onChange={(e) =>
+                setDraft({ ...draft, imageDisplayMode: e.target.value as TripImageDisplayMode })
+              }
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+            >
+              <option value="cover">
+                {isAr ? 'صورة منظر طبيعي (ملء الإطار - cover)' : 'Photo paysage (remplir le cadre — cover)'}
+              </option>
+              <option value="contain">
+                {isAr ? 'ملصق إعلاني بنصوص وأسعار (بدون قص - contain)' : 'Affiche promo avec texte/prix (sans rognage — contain)'}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isAr ? 'تاريخ الانطلاق القادم (للترتيب)' : 'Prochaine date de départ (tri & filtres)'}
+            </label>
             <input
-              type="checkbox"
-              checked={draft.isPopular}
-              onChange={(e) => setDraft({ ...draft, isPopular: e.target.checked })}
+              type="date"
+              value={draft.nextDepartureDate || ''}
+              onChange={(e) => setDraft({ ...draft, nextDepartureDate: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums"
             />
-            <span className="font-semibold text-slate-700">Marquer comme Populaire</span>
-          </label>
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={draft.isFeatured}
-              onChange={(e) => setDraft({ ...draft, isFeatured: e.target.checked })}
-            />
-            <span className="font-semibold text-slate-700">Mettre à la une (Hero)</span>
-          </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 pt-4 text-xs">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.isAvailable !== false}
+                onChange={(e) => setDraft({ ...draft, isAvailable: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-700">{isAr ? 'متاح للحجز' : 'Places disponibles'}</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.isPopular}
+                onChange={(e) => setDraft({ ...draft, isPopular: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-700">{isAr ? 'شائع' : 'Populaire'}</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.isFeatured}
+                onChange={(e) => setDraft({ ...draft, isFeatured: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-700">{isAr ? 'مميز (Hero)' : 'À la une (Hero)'}</span>
+            </label>
+          </div>
         </div>
+
+        {/* Multi-Section Assignment */}
+        {travelSections.length > 0 && (
+          <div className="rounded-xl border border-slate-200 p-4 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[#2D73A5]" />
+              <h3 className="text-xs font-bold text-slate-900">
+                {isAr
+                  ? 'أقسام الصفحة الرئيسية (يمكن ربط نفس الرحلة بعدة أقسام دون تكرارها)'
+                  : 'Sections de la page d’accueil (associez ce séjour à 1 ou plusieurs carrousels sans duplication)'}
+              </h3>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {travelSections.map((sec) => {
+                const checked = assignedSectionIds.includes(sec.id);
+                return (
+                  <label
+                    key={sec.id}
+                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                      checked
+                        ? 'border-[#2D73A5] bg-[#2D73A5]/10 text-[#2D73A5]'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleSectionAssignment(sec.id)}
+                    />
+                    <span>{isAr ? sec.titleAr : sec.titleFr}</span>
+                    {!sec.isActive && (
+                      <span className="text-[10px] text-slate-400">({isAr ? 'مخفي' : 'masquée'})</span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Bilingual Titles & Locations */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Copy, ImagePlus, Loader2, Trash2, Upload } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, Copy, ImagePlus, Loader2, RefreshCcw, Trash2, Upload } from 'lucide-react';
 import { SmartImage } from '../components/SmartImage';
+import { useSite } from '../context/SiteContext';
 import { optimizeImageForUpload, type OptimizedImageResult } from '../lib/imageOptimizer';
-import type { MediaAsset, MediaFolder } from '../types/smartorga';
+import type { ImageOptimizationSettings, MediaAsset, MediaFolder } from '../types/smartorga';
 import { useAdminAuth } from './AdminAuthContext';
 
 interface AdminMediaTabProps {
   media: MediaAsset[];
+  optimizationConfig?: ImageOptimizationSettings;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
   onSelectAsset?: (asset: MediaAsset) => void;
@@ -30,15 +32,20 @@ function formatKb(bytes: number): string {
 
 export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
   media,
+  optimizationConfig,
   onRefresh,
   onNotify,
   onSelectAsset,
 }) => {
+  const { lang } = useSite();
+  const isAr = lang === 'ar';
   const { adminFetch } = useAdminAuth();
 
   const [folderFilter, setFolderFilter] = useState<string>('all');
   const [uploadFolder, setUploadFolder] = useState<MediaFolder>('trips');
-  const [quality, setQuality] = useState(0.82);
+  const [quality, setQuality] = useState(
+    optimizationConfig ? Math.min(0.95, Math.max(0.5, optimizationConfig.quality / 100)) : 0.82,
+  );
   const [altFr, setAltFr] = useState('');
   const [altAr, setAltAr] = useState('');
 
@@ -46,10 +53,15 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
   const [preview, setPreview] = useState<OptimizedImageResult | null>(null);
   const [optimizing, setOptimizing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [replacingId, setReplacingId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MediaAsset | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceTargetRef = useRef<MediaAsset | null>(null);
+
+  const maxWidth = optimizationConfig?.maxWidth || 1600;
 
   const filteredMedia = useMemo(
     () => (folderFilter === 'all' ? media : media.filter((m) => m.folder === folderFilter)),
@@ -60,10 +72,16 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
     setUploadError(null);
     setOptimizing(true);
     try {
-      const res = await optimizeImageForUpload(file, { maxWidth: 1600, quality: q });
+      const res = await optimizeImageForUpload(file, { maxWidth, quality: q });
       setPreview(res);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Erreur d’optimisation.');
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'خطأ أثناء تحسين الصورة.'
+            : 'Erreur d’optimisation.',
+      );
       setPreview(null);
     } finally {
       setOptimizing(false);
@@ -99,7 +117,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
       });
       const json = await resp.json();
       if (!resp.ok) {
-        setUploadError(json.error || 'Échec du téléversement.');
+        setUploadError(json.error || (isAr ? 'فشل رفع الصورة.' : 'Échec du téléversement.'));
         return;
       }
       setSelectedFile(null);
@@ -109,11 +127,59 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
       await onRefresh();
       onNotify(
         json.deduplicated
-          ? 'Image déjà existante réutilisée sans doublon.'
-          : 'Image optimisée et ajoutée à la médiathèque.',
+          ? isAr
+            ? 'تمت إعادة استخدام الصورة الموجودة دون تكرار.'
+            : 'Image déjà existante réutilisée sans doublon.'
+          : isAr
+            ? 'تم تحسين الصورة وإضافتها إلى المكتبة.'
+            : 'Image optimisée et ajoutée à la médiathèque.',
       );
     } finally {
       setUploading(false);
+    }
+  };
+
+  const triggerReplace = (asset: MediaAsset) => {
+    replaceTargetRef.current = asset;
+    replaceInputRef.current?.click();
+  };
+
+  const handleReplaceFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const target = replaceTargetRef.current;
+    e.target.value = '';
+    if (!file || !target) return;
+    setReplacingId(target.id);
+    try {
+      const optimized = await optimizeImageForUpload(file, { maxWidth, quality });
+      const resp = await adminFetch(`/api/admin/media/${target.id}/replace`, {
+        method: 'POST',
+        body: JSON.stringify({
+          fileName: optimized.fileName,
+          mimeType: optimized.mimeType,
+          base64Data: optimized.base64Data,
+          thumbBase64Data: optimized.thumbBase64Data,
+          width: optimized.width,
+          height: optimized.height,
+          sha256Hash: optimized.sha256Hash,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) {
+        onNotify(json.error || (isAr ? 'تعذر استبدال الصورة.' : 'Impossible de remplacer cette image.'));
+        return;
+      }
+      await onRefresh();
+      onNotify(
+        isAr
+          ? 'تم استبدال الصورة وتحديث جميع الروابط تلقائياً.'
+          : 'Image remplacée et références mises à jour automatiquement.',
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erreur de remplacement.');
+    } finally {
+      setReplacingId(null);
+      replaceTargetRef.current = null;
     }
   };
 
@@ -124,45 +190,61 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
       const resp = await adminFetch(`/api/admin/media/${pendingDelete.id}`, { method: 'DELETE' });
       const json = await resp.json();
       if (!resp.ok) {
-        onNotify(json.error || 'Impossible de supprimer ce média.');
+        onNotify(json.error || (isAr ? 'لا يمكن حذف هذا الملف.' : 'Impossible de supprimer ce média.'));
         return;
       }
       await onRefresh();
-      onNotify('Média supprimé.');
+      onNotify(isAr ? 'تم حذف الملف.' : 'Média supprimé.');
     } finally {
       setDeleting(false);
       setPendingDelete(null);
     }
   };
 
-  const handleAltUpdate = async (asset: MediaAsset, nextAltFr: string) => {
-    await adminFetch(`/api/admin/media/${asset.id}`, {
+  const handleMetaUpdate = async (asset: MediaAsset, patch: { fileName?: string; altFr?: string }) => {
+    const resp = await adminFetch(`/api/admin/media/${asset.id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ altFr: nextAltFr }),
+      body: JSON.stringify(patch),
     });
-    await onRefresh();
-    onNotify('Texte alternatif mis à jour.');
+    if (resp.ok) {
+      await onRefresh();
+      onNotify(isAr ? 'تم تحديث بيانات الصورة.' : 'Métadonnées du média mises à jour.');
+    }
   };
 
   return (
     <div className="space-y-6">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/avif"
+        onChange={handleReplaceFile}
+        className="hidden"
+      />
+
       {/* Upload & Optimization Pipeline Card */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ImagePlus className="w-4 h-4 text-[#2D73A5]" />
-              Téléverser et optimiser une image (WebP + miniature)
+              {isAr
+                ? 'رفع وتحسين الصور تلقائياً (WebP + صورة مصغرة)'
+                : 'Téléverser et optimiser une image (WebP + miniature)'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Redimensionnement automatique (max 1600px), compression WebP, génération de miniature et déduplication SHA-256.
+              {isAr
+                ? `تغيير الحجم تلقائياً (حتى ${maxWidth}px)، ضغط WebP، توليد صورة مصغرة ومنع التكرار SHA-256.`
+                : `Redimensionnement automatique (max ${maxWidth}px), compression WebP, génération de miniature et déduplication SHA-256.`}
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Fichier image</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              {isAr ? 'ملف الصورة' : 'Fichier image'}
+            </label>
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp,image/avif"
@@ -171,7 +253,9 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Dossier</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              {isAr ? 'المجلد' : 'Dossier'}
+            </label>
             <select
               value={uploadFolder}
               onChange={(e) => setUploadFolder(e.target.value as MediaFolder)}
@@ -186,7 +270,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Qualité WebP ({Math.round(quality * 100)}%)
+              {isAr ? `جودة WebP (${Math.round(quality * 100)}%)` : `Qualité WebP (${Math.round(quality * 100)}%)`}
             </label>
             <input
               type="range"
@@ -203,7 +287,9 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Texte alternatif (FR)</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              {isAr ? 'النص البديل (FR)' : 'Texte alternatif (FR)'}
+            </label>
             <input
               type="text"
               value={altFr}
@@ -222,7 +308,8 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
 
         {optimizing && (
           <p className="text-xs text-slate-500 flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" /> Compression et génération de la miniature...
+            <Loader2 className="w-4 h-4 animate-spin" />{' '}
+            {isAr ? 'جارٍ الضغط وتوليد الصورة المصغرة...' : 'Compression et génération de la miniature...'}
           </p>
         )}
 
@@ -236,7 +323,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
             <div className="flex-1 text-xs space-y-1 tabular-nums">
               <p className="font-bold text-slate-900">{preview.fileName}</p>
               <p className="text-slate-600">
-                Dimensions : {preview.width} × {preview.height}px · Format : {preview.mimeType}
+                {preview.width} × {preview.height}px · {preview.mimeType}
               </p>
               <p className="text-[#119C63] font-semibold">
                 {formatKb(preview.originalBytes)} → {formatKb(preview.optimizedBytes)} (
@@ -244,7 +331,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                   0,
                   Math.round((1 - preview.optimizedBytes / Math.max(1, preview.originalBytes)) * 100),
                 )}
-                % économisés)
+                % {isAr ? 'توفير' : 'économisés'})
               </p>
               <input
                 type="text"
@@ -262,7 +349,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
               className="inline-flex items-center gap-2 rounded-xl bg-[#119C63] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0D8252] disabled:opacity-60 cursor-pointer shrink-0"
             >
               {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              <span>Publier dans la médiathèque</span>
+              <span>{isAr ? 'حفظ في المكتبة' : 'Publier dans la médiathèque'}</span>
             </button>
           </div>
         )}
@@ -277,7 +364,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
             folderFilter === 'all' ? 'bg-[#2D73A5] text-white' : 'bg-white border border-slate-200 text-slate-600'
           }`}
         >
-          Tous ({media.length})
+          {isAr ? `الكل (${media.length})` : `Tous (${media.length})`}
         </button>
         {FOLDERS.map((f) => (
           <button
@@ -312,30 +399,39 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
             </div>
             <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
               <div>
-                <p className="text-xs font-bold text-slate-900 truncate" title={asset.fileName}>
-                  {asset.fileName}
-                </p>
-                <p className="text-[11px] text-slate-500 tabular-nums">
+                <input
+                  type="text"
+                  defaultValue={asset.fileName}
+                  aria-label="Nom du fichier"
+                  onBlur={(e) => {
+                    const next = e.target.value.trim();
+                    if (next && next !== asset.fileName) {
+                      handleMetaUpdate(asset, { fileName: next });
+                    }
+                  }}
+                  className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#2D73A5] px-1 py-0.5 text-xs font-bold text-slate-900 bg-transparent focus:bg-white outline-none truncate"
+                />
+                <p className="text-[11px] text-slate-500 tabular-nums px-1">
                   {formatKb(asset.sizeBytes)} · {asset.width}×{asset.height}
                 </p>
                 <input
                   type="text"
                   defaultValue={asset.altFr}
-                  placeholder="Texte alt FR"
+                  placeholder={isAr ? 'النص البديل (FR)' : 'Texte alt FR'}
                   onBlur={(e) => {
-                    if (e.target.value !== asset.altFr) handleAltUpdate(asset, e.target.value);
+                    if (e.target.value !== asset.altFr) handleMetaUpdate(asset, { altFr: e.target.value });
                   }}
                   className="mt-1.5 w-full rounded border border-slate-200 px-2 py-1 text-[11px]"
                 />
               </div>
-              <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between gap-1 pt-2 border-t border-slate-100">
                 {onSelectAsset ? (
                   <button
                     type="button"
                     onClick={() => onSelectAsset(asset)}
                     className="flex-1 rounded-md bg-[#2D73A5] py-1.5 text-[11px] font-semibold text-white cursor-pointer"
                   >
-                    Sélectionner
+                    {isAr ? 'اختيار' : 'Sélectionner'}
                   </button>
                 ) : (
                   <button
@@ -348,17 +444,32 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
                     {copiedId === asset.id ? <Check className="w-3 h-3 text-[#119C63]" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedId === asset.id ? 'Copié' : 'URL'}</span>
+                    <span>{copiedId === asset.id ? (isAr ? 'نُسخ' : 'Copié') : 'URL'}</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setPendingDelete(asset)}
-                  aria-label="Supprimer média"
-                  className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    disabled={replacingId === asset.id}
+                    onClick={() => triggerReplace(asset)}
+                    title={isAr ? 'استبدال الصورة' : 'Remplacer l’image'}
+                    className="p-1.5 rounded-md text-slate-500 hover:text-[#2D73A5] hover:bg-sky-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {replacingId === asset.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCcw className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(asset)}
+                    aria-label={isAr ? 'حذف الصورة' : 'Supprimer média'}
+                    className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -374,10 +485,12 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
         >
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-4">
             <h3 id="delete-media-title" className="text-base font-bold text-slate-900">
-              Supprimer ce média
+              {isAr ? 'حذف هذا الملف' : 'Supprimer ce média'}
             </h3>
             <p className="text-sm text-slate-600">
-              Confirmez-vous la suppression définitive de « {pendingDelete.fileName} » ? Les images encore utilisées dans un séjour ou la galerie resteront protégées.
+              {isAr
+                ? `هل تؤكد حذف « ${pendingDelete.fileName} »؟ الصور المستخدمة حالياً في الرحلات أو المعرض محمية من الحذف.`
+                : `Confirmez-vous la suppression définitive de « ${pendingDelete.fileName} » ? Les images encore utilisées dans un séjour ou la galerie resteront protégées.`}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -386,7 +499,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                 disabled={deleting}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
-                Annuler
+                {isAr ? 'إلغاء' : 'Annuler'}
               </button>
               <button
                 type="button"
@@ -394,7 +507,7 @@ export const AdminMediaTab: React.FC<AdminMediaTabProps> = ({
                 disabled={deleting}
                 className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
               >
-                {deleting ? 'Suppression...' : 'Supprimer'}
+                {deleting ? (isAr ? 'جارٍ الحذف...' : 'Suppression...') : isAr ? 'حذف' : 'Supprimer'}
               </button>
             </div>
           </div>

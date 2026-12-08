@@ -1,7 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { MapPin, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpDown,
+  Calendar,
+  Clock,
+  MapPin,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useSite } from '../context/SiteContext';
-import type { Trip } from '../types/smartorga';
+import { extractDurationDays, sortTripsList } from '../lib/travelSections';
+import type { TravelSectionSortMode, Trip } from '../types/smartorga';
 import { TripCard } from './TripCard';
 
 interface TripSearchSectionProps {
@@ -20,10 +29,10 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
   initialCategory = '',
   initialDestination = '',
   initialPopularOnly = false,
-  pageSize = 6,
+  pageSize = 8,
   showHeading = true,
 }) => {
-  const { lang, t, data } = useSite();
+  const { lang, t, data, trackEvent } = useSite();
   const trips = data?.trips || [];
   const categories = data?.categories || [];
   const destinations = data?.destinations || [];
@@ -35,7 +44,24 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
     initialPopularOnly ? 'popular' : initialRegion,
   );
   const [maxBudget, setMaxBudget] = useState<number>(MAX_BUDGET_CAP);
+  const [durationFilter, setDurationFilter] = useState<'all' | '1-2' | '3' | '4+'>('all');
+  const [departureDateFilter, setDepartureDateFilter] = useState<string>('');
+  const [availableOnly, setAvailableOnly] = useState<boolean>(false);
+  const [sortMode, setSortMode] = useState<Exclude<TravelSectionSortMode, 'manual'>>(
+    initialPopularOnly ? 'popular' : 'newest',
+  );
   const [visibleCount, setVisibleCount] = useState<number>(pageSize);
+
+  const lastTrackedQuery = useRef('');
+  useEffect(() => {
+    const clean = keyword.trim();
+    if (clean.length < 3 || clean === lastTrackedQuery.current) return;
+    const timer = window.setTimeout(() => {
+      lastTrackedQuery.current = clean;
+      trackEvent({ type: 'search', query: clean });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [keyword, trackEvent]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -47,7 +73,9 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
 
   const filteredTrips = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    return trips.filter((trip: Trip) => {
+    const matched = trips.filter((trip: Trip) => {
+      if (trip.status !== 'published') return false;
+      if (availableOnly && trip.isAvailable === false) return false;
       if (regionFilter === 'popular' && !trip.isPopular) return false;
       if (
         regionFilter !== 'all' &&
@@ -59,6 +87,19 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
       if (categorySlug && trip.categorySlug !== categorySlug) return false;
       if (destinationSlug && trip.destinationSlug !== destinationSlug) return false;
       if (maxBudget < MAX_BUDGET_CAP && trip.startingPrice > maxBudget) return false;
+
+      if (durationFilter !== 'all') {
+        const days = extractDurationDays(trip.durationFr || trip.durationAr);
+        if (durationFilter === '1-2' && (days < 1 || days > 2)) return false;
+        if (durationFilter === '3' && days !== 3) return false;
+        if (durationFilter === '4+' && days < 4) return false;
+      }
+
+      if (departureDateFilter) {
+        if (!trip.nextDepartureDate || trip.nextDepartureDate < departureDateFilter) {
+          return false;
+        }
+      }
 
       if (q) {
         const haystack = [
@@ -77,7 +118,20 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
       }
       return true;
     });
-  }, [trips, keyword, regionFilter, categorySlug, destinationSlug, maxBudget]);
+
+    return sortTripsList(matched, sortMode);
+  }, [
+    trips,
+    keyword,
+    regionFilter,
+    categorySlug,
+    destinationSlug,
+    maxBudget,
+    durationFilter,
+    departureDateFilter,
+    availableOnly,
+    sortMode,
+  ]);
 
   const displayedTrips = filteredTrips.slice(0, visibleCount);
   const hasMore = filteredTrips.length > visibleCount;
@@ -87,7 +141,10 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
     Boolean(destinationSlug) ||
     Boolean(categorySlug) ||
     regionFilter !== 'all' ||
-    maxBudget < MAX_BUDGET_CAP;
+    maxBudget < MAX_BUDGET_CAP ||
+    durationFilter !== 'all' ||
+    Boolean(departureDateFilter) ||
+    availableOnly;
 
   const resetAll = () => {
     setKeyword('');
@@ -95,6 +152,10 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
     setCategorySlug('');
     setRegionFilter('all');
     setMaxBudget(MAX_BUDGET_CAP);
+    setDurationFilter('all');
+    setDepartureDateFilter('');
+    setAvailableOnly(false);
+    setSortMode('newest');
     setVisibleCount(pageSize);
   };
 
@@ -109,7 +170,7 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
   ];
 
   return (
-    <section id="sejours" className="py-14 sm:py-16 bg-slate-50/70 border-y border-slate-200/70">
+    <section id="sejours" className="py-12 sm:py-16 bg-slate-50/70 border-y border-slate-200/70">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {showHeading && (
           <div className="max-w-2xl mb-8">
@@ -122,7 +183,8 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
         )}
 
         {/* Filter Panel */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs mb-8">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs mb-8 space-y-4">
+          {/* Primary Row: Keyword, Destination, Category, Budget */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Keyword Search */}
             <div>
@@ -234,8 +296,116 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
             </div>
           </div>
 
+          {/* Secondary Row: Duration, Departure Date, Sorting & Availability */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-slate-100">
+            {/* Duration Filter */}
+            <div>
+              <label
+                htmlFor="trip-duration-select"
+                className="block text-xs font-semibold text-slate-600 mb-1.5"
+              >
+                {lang === 'ar' ? 'مدة الرحلة' : 'Durée du séjour'}
+              </label>
+              <div className="relative">
+                <Clock
+                  className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <select
+                  id="trip-duration-select"
+                  value={durationFilter}
+                  onChange={(e) => setDurationFilter(e.target.value as 'all' | '1-2' | '3' | '4+')}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 ps-10 pe-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-[#2D73A5] focus:outline-none"
+                >
+                  <option value="all">{lang === 'ar' ? 'جميع المدد' : 'Toutes les durées'}</option>
+                  <option value="1-2">{lang === 'ar' ? '1 إلى يومين' : '1 à 2 jours'}</option>
+                  <option value="3">{lang === 'ar' ? '3 أيام' : '3 jours'}</option>
+                  <option value="4+">{lang === 'ar' ? '4 أيام فأكثر' : '4 jours et plus'}</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Departure Date Filter */}
+            <div>
+              <label
+                htmlFor="trip-date-input"
+                className="block text-xs font-semibold text-slate-600 mb-1.5"
+              >
+                {lang === 'ar' ? 'الانطلاق ابتداءً من' : 'Départ à partir du'}
+              </label>
+              <div className="relative">
+                <Calendar
+                  className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="trip-date-input"
+                  type="date"
+                  value={departureDateFilter}
+                  onChange={(e) => setDepartureDateFilter(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 ps-10 pe-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-[#2D73A5] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Sorting */}
+            <div>
+              <label
+                htmlFor="trip-sort-select"
+                className="block text-xs font-semibold text-slate-600 mb-1.5"
+              >
+                {lang === 'ar' ? 'ترتيب حسب' : 'Trier par'}
+              </label>
+              <div className="relative">
+                <ArrowUpDown
+                  className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <select
+                  id="trip-sort-select"
+                  value={sortMode}
+                  onChange={(e) =>
+                    setSortMode(e.target.value as Exclude<TravelSectionSortMode, 'manual'>)
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 ps-10 pe-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-[#2D73A5] focus:outline-none"
+                >
+                  <option value="newest">
+                    {lang === 'ar' ? 'الأحدث إضافة' : 'Plus récents'}
+                  </option>
+                  <option value="nearest_departure">
+                    {lang === 'ar' ? 'أقرب تاريخ انطلاق' : 'Départ le plus proche'}
+                  </option>
+                  <option value="popular">
+                    {lang === 'ar' ? 'الأكثر شعبية' : 'Les plus populaires'}
+                  </option>
+                  <option value="price_asc">
+                    {lang === 'ar' ? 'السعر: من الأقل إلى الأعلى' : 'Prix croissant'}
+                  </option>
+                  <option value="price_desc">
+                    {lang === 'ar' ? 'السعر: من الأعلى إلى الأقل' : 'Prix décroissant'}
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            {/* Availability Toggle */}
+            <div className="flex items-end">
+              <label className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-700 cursor-pointer hover:bg-white">
+                <span className="font-medium text-xs sm:text-sm">
+                  {lang === 'ar' ? 'الرحلات المتاحة فقط' : 'Disponibles uniquement'}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={availableOnly}
+                  onChange={(e) => setAvailableOnly(e.target.checked)}
+                  className="w-4 h-4 accent-[#119C63] rounded"
+                />
+              </label>
+            </div>
+          </div>
+
           {/* Regional Filter Tabs + Count */}
-          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtres régionaux">
               {regionButtons.map((btn) => {
                 const active = regionFilter === btn.key;
@@ -278,7 +448,7 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
           </div>
         </div>
 
-        {/* Results Grid */}
+        {/* Results Grid (1-2 mobile, 2 tablet, 3-4 desktop) */}
         {displayedTrips.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
             <h3 className="text-lg font-bold text-slate-900">{t.search.noResultsTitle}</h3>
@@ -296,7 +466,7 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
               {displayedTrips.map((trip) => (
                 <TripCard
                   key={trip.id}

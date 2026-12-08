@@ -21,15 +21,23 @@ import {
 } from './server/dataStore.ts';
 import { sendBookingEmails, sendPrivateQuoteEmail } from './server/emailService.ts';
 import {
+  adminUserPayloadSchema,
+  analyticsTrackSchema,
   bookingRequestSchema,
   bookingStatusUpdateSchema,
+  emailTemplatesPayloadSchema,
+  headerNavPayloadSchema,
+  imageOptimizationPayloadSchema,
   isSafeHttpOrRelativeUrl,
   privateTripRequestSchema,
   testimonialSubmissionSchema,
+  travelSectionPayloadSchema,
   tripPayloadSchema,
 } from './src/lib/validation.ts';
 import type {
+  AdminUserRecord,
   BookingRequest,
+  HomepageTravelSection,
   MediaFolder,
   PrivateTripRequest,
   PublicSiteBootstrap,
@@ -92,18 +100,32 @@ async function startServer() {
   app.get('/api/public/bootstrap', async (_req, res) => {
     try {
       const db = await getDatabase();
+      const publishedTrips = db.trips
+        .filter((t) => t.status === 'published')
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const publishedTripIdSet = new Set(publishedTrips.map((t) => t.id));
+
+      const activeTravelSections = (db.travelSections || [])
+        .filter((sec) => sec.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((sec) => ({
+          ...sec,
+          // Never expose unpublished/draft trip IDs publicly
+          tripIds: (sec.tripIds || []).filter((id) => publishedTripIdSet.has(id)),
+        }));
+
       const payload: PublicSiteBootstrap = {
         settings: db.settings,
         homepage: db.homepage,
+        headerNav: db.headerNav,
+        travelSections: activeTravelSections,
         categories: db.categories
           .filter((c) => c.isVisible)
           .sort((a, b) => a.sortOrder - b.sortOrder),
         destinations: db.destinations
           .filter((d) => d.isPublished)
           .sort((a, b) => a.sortOrder - b.sortOrder),
-        trips: db.trips
-          .filter((t) => t.status === 'published')
-          .sort((a, b) => a.sortOrder - b.sortOrder),
+        trips: publishedTrips,
         team: db.team
           .filter((m) => m.isPublished)
           .sort((a, b) => a.sortOrder - b.sortOrder),
@@ -116,10 +138,73 @@ async function startServer() {
           .sort((a, b) => a.sortOrder - b.sortOrder),
         legalPages: db.legalPages,
       };
-      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+      res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
       res.json(payload);
     } catch {
       res.status(500).json({ error: 'Impossible de charger les données du site.' });
+    }
+  });
+
+  // Privacy-conscious aggregated analytics beacon (stores zero PII, no cookies/IPs)
+  app.post('/api/public/track', async (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`track:${ip}`, 40, 60 * 1000)) {
+      res.status(204).end();
+      return;
+    }
+    const parsed = analyticsTrackSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Événement invalide.' });
+      return;
+    }
+    try {
+      const db = await getDatabase();
+      const today = new Date().toISOString().slice(0, 10);
+      let daily = db.analytics.dailyVisits.find((d) => d.date === today);
+      if (!daily) {
+        daily = { date: today, visits: 0, bookings: 0 };
+        db.analytics.dailyVisits.push(daily);
+        if (db.analytics.dailyVisits.length > 90) {
+          db.analytics.dailyVisits = db.analytics.dailyVisits.slice(-90);
+        }
+      }
+
+      if (parsed.data.type === 'visit') {
+        db.analytics.totalVisits += 1;
+        daily.visits += 1;
+      } else if (parsed.data.type === 'section_view' && parsed.data.sectionId) {
+        const sec = db.travelSections.find((s) => s.id === parsed.data.sectionId && s.isActive);
+        if (sec) sec.viewCount = (sec.viewCount || 0) + 1;
+      } else if (parsed.data.type === 'search' && parsed.data.query) {
+        const cleanTerm = parsed.data.query
+          .toLowerCase()
+          .replace(/[<>"'`]/g, '')
+          .trim()
+          .slice(0, 60);
+        if (cleanTerm.length >= 2) {
+          const existing = db.analytics.searchTerms.find((t) => t.term === cleanTerm);
+          if (existing) {
+            existing.count += 1;
+            existing.lastSearchedAt = new Date().toISOString();
+          } else {
+            db.analytics.searchTerms.push({
+              term: cleanTerm,
+              count: 1,
+              lastSearchedAt: new Date().toISOString(),
+            });
+            if (db.analytics.searchTerms.length > 100) {
+              db.analytics.searchTerms.sort((a, b) => b.count - a.count);
+              db.analytics.searchTerms = db.analytics.searchTerms.slice(0, 100);
+            }
+          }
+        }
+      }
+
+      db.analytics.updatedAt = new Date().toISOString();
+      await saveDatabase(db);
+      res.status(204).end();
+    } catch {
+      res.status(204).end();
     }
   });
 
@@ -252,8 +337,17 @@ async function startServer() {
           .then(() => undefined, () => undefined);
       }
 
+      // Update daily analytics booking count
+      const todayKey = new Date().toISOString().slice(0, 10);
+      let dailyRow = db.analytics.dailyVisits.find((d) => d.date === todayKey);
+      if (!dailyRow) {
+        dailyRow = { date: todayKey, visits: 0, bookings: 0 };
+        db.analytics.dailyVisits.push(dailyRow);
+      }
+      dailyRow.bookings += 1;
+
       // Send agency + optional customer notification via Resend
-      const emailRes = await sendBookingEmails(booking, db.settings);
+      const emailRes = await sendBookingEmails(booking, db.settings, db.emailTemplates);
       booking.emailStatus = emailRes.status;
       booking.resendMessageId = emailRes.messageId;
       booking.emailError = emailRes.error;
@@ -263,6 +357,7 @@ async function startServer() {
       res.status(201).json({
         ok: true,
         bookingReference: booking.bookingReference,
+        bookingId: booking.id,
         emailStatus: booking.emailStatus,
         emailError: booking.emailStatus === 'failed' ? 'Notification e-mail en attente de renvoi.' : undefined,
       });
@@ -358,7 +453,7 @@ async function startServer() {
           .then(() => undefined, () => undefined);
       }
 
-      const emailRes = await sendPrivateQuoteEmail(request, db.settings);
+      const emailRes = await sendPrivateQuoteEmail(request, db.settings, db.emailTemplates);
       request.emailStatus = emailRes.status;
       request.emailError = emailRes.error;
       request.updatedAt = new Date().toISOString();
@@ -367,6 +462,7 @@ async function startServer() {
       res.status(201).json({
         ok: true,
         requestReference: request.requestReference,
+        requestId: request.id,
         emailStatus: request.emailStatus,
       });
     } catch {
@@ -526,6 +622,12 @@ async function startServer() {
       integrations: getIntegrationStatus(),
       settings: db.settings,
       homepage: db.homepage,
+      headerNav: db.headerNav,
+      travelSections: [...(db.travelSections || [])].sort((a, b) => a.sortOrder - b.sortOrder),
+      emailTemplates: db.emailTemplates,
+      imageOptimization: db.imageOptimization,
+      adminUsers: db.adminUsers,
+      analytics: db.analytics,
       categories: db.categories,
       destinations: db.destinations,
       trips: db.trips,
@@ -656,6 +758,10 @@ async function startServer() {
       return;
     }
     db.trips = db.trips.filter((t) => t.id !== req.params.id);
+    // Clean up relational references in dynamic travel sections
+    db.travelSections.forEach((sec) => {
+      sec.tripIds = (sec.tripIds || []).filter((id) => id !== target.id);
+    });
     await appendActivityLog(
       db,
       req.adminUser!.email,
@@ -666,6 +772,182 @@ async function startServer() {
     );
     await saveDatabase(db);
     res.json({ ok: true });
+  });
+
+  // --- DYNAMIC HOMEPAGE TRAVEL SECTIONS CRUD (Many-to-many with Trips) ---
+  app.get('/api/admin/travel-sections', requireAdmin, async (_req, res) => {
+    const db = await getDatabase();
+    const sections = [...(db.travelSections || [])].sort((a, b) => a.sortOrder - b.sortOrder);
+    res.json({ travelSections: sections });
+  });
+
+  app.post('/api/admin/travel-sections', requireAdmin, async (req, res) => {
+    const parsed = travelSectionPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Données de section invalides.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const db = await getDatabase();
+    if (db.travelSections.some((s) => s.slug === parsed.data.slug)) {
+      res.status(409).json({ error: 'Une section avec ce slug existe déjà.' });
+      return;
+    }
+    const validTripIds = new Set(db.trips.map((t) => t.id));
+    const dedupedTripIds = Array.from(new Set(parsed.data.tripIds.filter((id) => validTripIds.has(id))));
+    const now = new Date().toISOString();
+    const nextOrder =
+      parsed.data.sortOrder > 0
+        ? parsed.data.sortOrder
+        : db.travelSections.reduce((max, s) => Math.max(max, s.sortOrder), 0) + 1;
+
+    const newSection: HomepageTravelSection = {
+      ...parsed.data,
+      id: crypto.randomUUID(),
+      sortOrder: nextOrder,
+      tripIds: dedupedTripIds,
+      viewCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.travelSections.push(newSection);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'SECTION_CREATE',
+      'travel_section',
+      `Création de la section d’accueil « ${newSection.titleFr} » (${dedupedTripIds.length} séjours)`,
+      newSection.id,
+    );
+    await saveDatabase(db);
+    res.status(201).json({ section: newSection });
+  });
+
+  app.put('/api/admin/travel-sections/reorder', requireAdmin, async (req, res) => {
+    const orderedIds = Array.isArray(req.body?.orderedIds)
+      ? (req.body.orderedIds as unknown[]).filter((v): v is string => typeof v === 'string')
+      : [];
+    if (orderedIds.length === 0) {
+      res.status(400).json({ error: 'Ordre des sections invalide.' });
+      return;
+    }
+    const db = await getDatabase();
+    const orderMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+    let fallbackOrder = orderedIds.length + 1;
+    db.travelSections.forEach((sec) => {
+      const next = orderMap.get(sec.id);
+      sec.sortOrder = next !== undefined ? next : fallbackOrder++;
+      sec.updatedAt = new Date().toISOString();
+    });
+    db.travelSections.sort((a, b) => a.sortOrder - b.sortOrder);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'SECTION_REORDER',
+      'travel_section',
+      `Réorganisation des sections d’accueil (${db.travelSections.length} sections)`,
+    );
+    await saveDatabase(db);
+    res.json({ travelSections: db.travelSections });
+  });
+
+  app.put('/api/admin/travel-sections/:id', requireAdmin, async (req, res) => {
+    const parsed = travelSectionPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Données de section invalides.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const db = await getDatabase();
+    const idx = db.travelSections.findIndex((s) => s.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Section introuvable.' });
+      return;
+    }
+    if (db.travelSections.some((s) => s.slug === parsed.data.slug && s.id !== req.params.id)) {
+      res.status(409).json({ error: 'Ce slug est déjà utilisé par une autre section.' });
+      return;
+    }
+    const validTripIds = new Set(db.trips.map((t) => t.id));
+    const dedupedTripIds = Array.from(new Set(parsed.data.tripIds.filter((id) => validTripIds.has(id))));
+    const existing = db.travelSections[idx];
+    const updated: HomepageTravelSection = {
+      ...existing,
+      ...parsed.data,
+      tripIds: dedupedTripIds,
+      updatedAt: new Date().toISOString(),
+    };
+    db.travelSections[idx] = updated;
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'SECTION_UPDATE',
+      'travel_section',
+      `Modification de la section « ${updated.titleFr} » (${updated.isActive ? 'active' : 'masquée'}, ${dedupedTripIds.length} séjours)`,
+      updated.id,
+    );
+    await saveDatabase(db);
+    res.json({ section: updated });
+  });
+
+  app.post('/api/admin/travel-sections/:id/duplicate', requireAdmin, async (req, res) => {
+    const db = await getDatabase();
+    const source = db.travelSections.find((s) => s.id === req.params.id);
+    if (!source) {
+      res.status(404).json({ error: 'Section introuvable.' });
+      return;
+    }
+    const suffix = crypto.randomBytes(2).toString('hex');
+    const now = new Date().toISOString();
+    const copy: HomepageTravelSection = {
+      ...source,
+      id: crypto.randomUUID(),
+      slug: `${source.slug}-${suffix}`,
+      titleFr: `${source.titleFr} (Copie)`,
+      titleAr: `${source.titleAr} (نسخة)`,
+      isActive: false,
+      sortOrder: db.travelSections.reduce((m, s) => Math.max(m, s.sortOrder), 0) + 1,
+      tripIds: [...source.tripIds],
+      viewCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.travelSections.push(copy);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'SECTION_DUPLICATE',
+      'travel_section',
+      `Duplication de la section « ${source.titleFr} »`,
+      copy.id,
+    );
+    await saveDatabase(db);
+    res.status(201).json({ section: copy });
+  });
+
+  // Safe delete: deletes ONLY the section and its join links; NEVER deletes trips!
+  app.delete('/api/admin/travel-sections/:id', requireAdmin, async (req, res) => {
+    const db = await getDatabase();
+    const target = db.travelSections.find((s) => s.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Section introuvable.' });
+      return;
+    }
+    db.travelSections = db.travelSections.filter((s) => s.id !== req.params.id);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'SECTION_DELETE',
+      'travel_section',
+      `Suppression de la section « ${target.titleFr} » (les ${target.tripIds.length} séjours liés restent intacts)`,
+      target.id,
+    );
+    await saveDatabase(db);
+    res.json({ ok: true, tripsPreserved: db.trips.length });
   });
 
   // --- BOOKINGS & PRIVATE REQUESTS MANAGEMENT ---
@@ -705,7 +987,7 @@ async function startServer() {
       res.status(404).json({ error: 'Demande introuvable.' });
       return;
     }
-    const result = await sendBookingEmails(booking, db.settings);
+    const result = await sendBookingEmails(booking, db.settings, db.emailTemplates);
     booking.emailStatus = result.status;
     booking.resendMessageId = result.messageId;
     booking.emailError = result.error;
@@ -720,6 +1002,26 @@ async function startServer() {
     );
     await saveDatabase(db);
     res.json({ booking, result });
+  });
+
+  app.delete('/api/admin/bookings/:id', requireAdmin, async (req, res) => {
+    const db = await getDatabase();
+    const target = db.bookings.find((b) => b.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Demande introuvable.' });
+      return;
+    }
+    db.bookings = db.bookings.filter((b) => b.id !== req.params.id);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'BOOKING_DELETE',
+      'booking',
+      `Suppression de la demande ${target.bookingReference}`,
+      target.id,
+    );
+    await saveDatabase(db);
+    res.json({ ok: true });
   });
 
   app.patch('/api/admin/private-requests/:id', requireAdmin, async (req, res) => {
@@ -1054,6 +1356,254 @@ async function startServer() {
     );
     await saveDatabase(db);
     res.json({ asset });
+  });
+
+  // --- EMAIL TEMPLATES, HEADER NAV, IMAGE OPTIMIZATION & ADMIN USERS (RBAC) ---
+  app.put('/api/admin/email-templates', requireAdmin, async (req, res) => {
+    const parsed = emailTemplatesPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Modèles d’e-mails invalides.' });
+      return;
+    }
+    const db = await getDatabase();
+    db.emailTemplates = {
+      ...parsed.data,
+      updatedAt: new Date().toISOString(),
+    };
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'EMAIL_TEMPLATES_UPDATE',
+      'email_templates',
+      'Mise à jour des modèles d’e-mails FR/AR',
+    );
+    await saveDatabase(db);
+    res.json({ emailTemplates: db.emailTemplates });
+  });
+
+  app.put('/api/admin/header-nav', requireAdmin, async (req, res) => {
+    const parsed = headerNavPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Configuration de navigation invalide.' });
+      return;
+    }
+    const db = await getDatabase();
+    db.headerNav = {
+      ...parsed.data,
+      updatedAt: new Date().toISOString(),
+    };
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'HEADER_NAV_UPDATE',
+      'header_nav',
+      `Mise à jour de la navigation (${parsed.data.links.length} liens)`,
+    );
+    await saveDatabase(db);
+    res.json({ headerNav: db.headerNav });
+  });
+
+  app.put('/api/admin/image-optimization', requireAdmin, async (req, res) => {
+    const parsed = imageOptimizationPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Paramètres d’optimisation d’image invalides.' });
+      return;
+    }
+    const db = await getDatabase();
+    db.imageOptimization = {
+      ...parsed.data,
+      updatedAt: new Date().toISOString(),
+    };
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'IMAGE_OPT_UPDATE',
+      'image_optimization',
+      `Paramètres d’optimisation : ${parsed.data.preferredFormat.toUpperCase()} (${Math.round(parsed.data.quality * 100)}%)`,
+    );
+    await saveDatabase(db);
+    res.json({ imageOptimization: db.imageOptimization });
+  });
+
+  app.post('/api/admin/users', requireAdmin, async (req, res) => {
+    if (req.adminUser!.role === 'editor') {
+      res.status(403).json({ error: 'Privilèges administrateur requis pour gérer les utilisateurs.' });
+      return;
+    }
+    const parsed = adminUserPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Informations utilisateur invalides.' });
+      return;
+    }
+    const db = await getDatabase();
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    if (db.adminUsers.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+      res.status(409).json({ error: 'Cet e-mail existe déjà dans l’équipe d’administration.' });
+      return;
+    }
+    const newUser: AdminUserRecord = {
+      id: crypto.randomUUID(),
+      email: normalizedEmail,
+      fullName: parsed.data.fullName,
+      role: parsed.data.role,
+      status: parsed.data.status,
+      createdAt: new Date().toISOString(),
+    };
+    db.adminUsers.push(newUser);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'ADMIN_USER_CREATE',
+      'admin_user',
+      `Ajout accès admin ${newUser.email} (${newUser.role})`,
+      newUser.id,
+    );
+    await saveDatabase(db);
+    res.status(201).json({ user: newUser });
+  });
+
+  app.put('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    if (req.adminUser!.role === 'editor') {
+      res.status(403).json({ error: 'Privilèges administrateur requis pour modifier les rôles.' });
+      return;
+    }
+    const parsed = adminUserPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Informations utilisateur invalides.' });
+      return;
+    }
+    const db = await getDatabase();
+    const idx = db.adminUsers.findIndex((u) => u.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Utilisateur introuvable.' });
+      return;
+    }
+    const updated: AdminUserRecord = {
+      ...db.adminUsers[idx],
+      email: parsed.data.email.toLowerCase(),
+      fullName: parsed.data.fullName,
+      role: parsed.data.role,
+      status: parsed.data.status,
+    };
+    db.adminUsers[idx] = updated;
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'ADMIN_USER_UPDATE',
+      'admin_user',
+      `Mise à jour rôle ${updated.email} → ${updated.role} (${updated.status})`,
+      updated.id,
+    );
+    await saveDatabase(db);
+    res.json({ user: updated });
+  });
+
+  app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    if (req.adminUser!.role === 'editor') {
+      res.status(403).json({ error: 'Privilèges administrateur requis.' });
+      return;
+    }
+    const db = await getDatabase();
+    const target = db.adminUsers.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Utilisateur introuvable.' });
+      return;
+    }
+    const activeSuperAdmins = db.adminUsers.filter(
+      (u) => u.role === 'super_admin' && u.status === 'active' && u.id !== target.id,
+    );
+    if (target.role === 'super_admin' && activeSuperAdmins.length === 0) {
+      res.status(400).json({ error: 'Impossible de supprimer le dernier Super Administrateur actif.' });
+      return;
+    }
+    db.adminUsers = db.adminUsers.filter((u) => u.id !== req.params.id);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'ADMIN_USER_DELETE',
+      'admin_user',
+      `Suppression accès admin ${target.email}`,
+      target.id,
+    );
+    await saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // Replace existing media asset file while updating any references seamlessly
+  app.post('/api/admin/media/:id/replace', requireAdmin, async (req, res) => {
+    try {
+      const db = await getDatabase();
+      const idx = db.media.findIndex((m) => m.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Média introuvable.' });
+        return;
+      }
+      const oldAsset = db.media[idx];
+      const { fileName, mimeType, base64Data, thumbBase64Data, width, height, sha256Hash } =
+        req.body as {
+          fileName?: string;
+          mimeType?: string;
+          base64Data: string;
+          thumbBase64Data?: string;
+          width?: number;
+          height?: number;
+          sha256Hash?: string;
+        };
+
+      const uploaded = await persistUploadedImage({
+        fileName: fileName || oldAsset.fileName,
+        folder: oldAsset.folder,
+        mimeType: mimeType || 'image/webp',
+        base64Data,
+        thumbBase64Data,
+        altFr: oldAsset.altFr,
+        altAr: oldAsset.altAr,
+        width: Number(width) || 0,
+        height: Number(height) || 0,
+        sha256Hash: sha256Hash || crypto.randomBytes(16).toString('hex'),
+      });
+
+      const replaced = {
+        ...uploaded,
+        id: oldAsset.id,
+        altFr: oldAsset.altFr,
+        altAr: oldAsset.altAr,
+      };
+      db.media[idx] = replaced;
+
+      // Update references pointing to oldAsset.publicUrl
+      const oldUrl = oldAsset.publicUrl;
+      db.trips.forEach((t) => {
+        if (t.coverImageUrl === oldUrl) t.coverImageUrl = replaced.publicUrl;
+        if (t.thumbnailUrl === oldUrl) t.thumbnailUrl = replaced.thumbnailUrl;
+        t.gallery.forEach((g) => {
+          if (g.url === oldUrl) g.url = replaced.publicUrl;
+        });
+      });
+      db.gallery.forEach((g) => {
+        if (g.imageUrl === oldUrl) g.imageUrl = replaced.publicUrl;
+        if (g.thumbnailUrl === oldUrl) g.thumbnailUrl = replaced.thumbnailUrl;
+      });
+      db.destinations.forEach((d) => {
+        if (d.coverImageUrl === oldUrl) d.coverImageUrl = replaced.publicUrl;
+      });
+
+      await removeStoredImageIfLocal(oldAsset);
+      await appendActivityLog(
+        db,
+        req.adminUser!.email,
+        'MEDIA_REPLACE',
+        'media',
+        `Remplacement du fichier média « ${replaced.fileName} »`,
+        replaced.id,
+      );
+      await saveDatabase(db);
+      res.json({ asset: replaced });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Erreur lors du remplacement du média.',
+      });
+    }
   });
 
   app.delete('/api/admin/media/:id', requireAdmin, async (req, res) => {

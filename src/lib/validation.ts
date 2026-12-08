@@ -163,7 +163,106 @@ export const tripPayloadSchema = z.object({
   seoTitleAr: z.string().max(160).default(''),
   seoDescriptionFr: z.string().max(320).default(''),
   seoDescriptionAr: z.string().max(320).default(''),
+  imageDisplayMode: z.enum(['cover', 'contain']).optional().default('cover'),
+  nextDepartureDate: z
+    .string()
+    .max(30)
+    .regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Format de date attendu : AAAA-MM-JJ')
+    .optional()
+    .default(''),
+  isAvailable: z.boolean().optional().default(true),
   sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+});
+
+export const travelSectionPayloadSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(120)
+    .regex(/^[a-z0-9-]+$/, 'Le slug ne doit contenir que des lettres minuscules, chiffres et tirets'),
+  titleFr: z.string().trim().min(2).max(180),
+  titleAr: z.string().trim().min(2).max(180),
+  subtitleFr: z.string().trim().max(400).optional().default(''),
+  subtitleAr: z.string().trim().max(400).optional().default(''),
+  isActive: z.boolean().default(true),
+  sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+  sortMode: z
+    .enum(['manual', 'newest', 'nearest_departure', 'popular', 'price_asc', 'price_desc'])
+    .default('manual'),
+  maxVisible: z.coerce.number().int().min(1).max(24).default(8),
+  showViewAll: z.boolean().default(true),
+  viewAllLabelFr: z.string().trim().max(100).optional().default('Voir tous les voyages'),
+  viewAllLabelAr: z.string().trim().max(100).optional().default('عرض جميع الرحلات'),
+  viewAllHref: z
+    .string()
+    .trim()
+    .max(240)
+    .refine((v) => !v || isSafeHttpOrRelativeUrl(v), 'Lien invalide')
+    .optional()
+    .default('/sejours'),
+  scrollDirection: z.enum(['ltr', 'rtl']).default('ltr'),
+  autoplayEnabled: z.boolean().default(true),
+  autoplaySpeed: z.coerce.number().int().min(1500).max(15000).default(4200),
+  cardImageFit: z.enum(['auto', 'cover', 'contain']).default('auto'),
+  tripIds: z.array(z.string().min(1).max(120)).max(60).default([]),
+});
+
+export const emailTemplateItemSchema = z.object({
+  subjectFr: z.string().trim().min(2).max(220),
+  subjectAr: z.string().trim().min(2).max(220),
+  bodyFr: z.string().trim().min(5).max(4000),
+  bodyAr: z.string().trim().min(5).max(4000),
+});
+
+export const emailTemplatesPayloadSchema = z.object({
+  agencyBooking: emailTemplateItemSchema,
+  customerConfirmation: emailTemplateItemSchema,
+  privateQuote: emailTemplateItemSchema,
+});
+
+export const headerNavPayloadSchema = z.object({
+  showTopBar: z.boolean(),
+  showLanguageSwitcher: z.boolean(),
+  showPrimaryCta: z.boolean(),
+  primaryCtaLabelFr: z.string().trim().min(1).max(80),
+  primaryCtaLabelAr: z.string().trim().min(1).max(80),
+  primaryCtaHref: z.string().trim().min(1).max(200).refine(isSafeHttpOrRelativeUrl, 'URL invalide'),
+  links: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(60),
+        labelFr: z.string().trim().min(1).max(80),
+        labelAr: z.string().trim().min(1).max(80),
+        href: z.string().trim().min(1).max(200).refine(isSafeHttpOrRelativeUrl, 'URL invalide'),
+        isVisible: z.boolean(),
+        sortOrder: z.coerce.number().int().min(0).max(99),
+      }),
+    )
+    .max(12),
+});
+
+export const imageOptimizationPayloadSchema = z.object({
+  preferredFormat: z.enum(['webp', 'avif']),
+  quality: z.coerce.number().min(0.5).max(0.95),
+  maxWidth: z.coerce.number().int().min(600).max(3200),
+  maxHeight: z.coerce.number().int().min(600).max(3200),
+  thumbnailWidth: z.coerce.number().int().min(200).max(900),
+  skipAlreadyOptimized: z.boolean(),
+  autoDeduplicate: z.boolean(),
+});
+
+export const adminUserPayloadSchema = z.object({
+  email: z.string().trim().email('Adresse e-mail invalide').max(160),
+  fullName: z.string().trim().min(2).max(120),
+  role: z.enum(['super_admin', 'admin', 'editor']),
+  status: z.enum(['active', 'invited', 'disabled']).default('active'),
+});
+
+export const analyticsTrackSchema = z.object({
+  type: z.enum(['visit', 'section_view', 'search']),
+  sectionId: z.string().max(120).optional(),
+  query: z.string().trim().max(80).optional(),
 });
 
 export function isSafeHttpOrRelativeUrl(url: string): boolean {

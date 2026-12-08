@@ -5,6 +5,12 @@ import type { Language, PublicSiteBootstrap } from '../types/smartorga';
 
 const LANG_STORAGE_KEY = 'smartorga_lang';
 
+interface AnalyticsTrackPayload {
+  type: 'visit' | 'section_view' | 'search';
+  sectionId?: string;
+  query?: string;
+}
+
 interface SiteContextValue {
   lang: Language;
   isRtl: boolean;
@@ -15,6 +21,7 @@ interface SiteContextValue {
   error: string | null;
   refreshSite: () => Promise<void>;
   buildWhatsappLink: (message?: string, slot?: 'primary' | 'secondary') => string;
+  trackEvent: (payload: AnalyticsTrackPayload) => void;
 }
 
 const SiteContext = createContext<SiteContextValue | null>(null);
@@ -48,6 +55,32 @@ export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
+
+  const trackEvent = useCallback((payload: AnalyticsTrackPayload) => {
+    try {
+      fetch('/api/public/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch {
+      // Ignore non-critical analytics failures
+    }
+  }, []);
+
+  // Track a single privacy-conscious session visit (no PII, no tracking cookies)
+  useEffect(() => {
+    try {
+      const key = 'so_visit_recorded';
+      if (!window.sessionStorage.getItem(key)) {
+        window.sessionStorage.setItem(key, '1');
+        trackEvent({ type: 'visit' });
+      }
+    } catch {
+      // Ignore sessionStorage restrictions
+    }
+  }, [trackEvent]);
 
   const fetchBootstrap = useCallback(async () => {
     setError(null);
@@ -100,8 +133,9 @@ export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children
       error,
       refreshSite: fetchBootstrap,
       buildWhatsappLink,
+      trackEvent,
     }),
-    [lang, setLang, data, loading, error, fetchBootstrap, buildWhatsappLink],
+    [lang, setLang, data, loading, error, fetchBootstrap, buildWhatsappLink, trackEvent],
   );
 
   return <SiteContext.Provider value={value}>{children}</SiteContext.Provider>;

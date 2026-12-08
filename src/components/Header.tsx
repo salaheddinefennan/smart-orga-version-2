@@ -11,6 +11,21 @@ export const Header: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const settings = data?.settings;
+  const headerNav = data?.headerNav;
+  const showTopBar = headerNav ? headerNav.showTopBar : true;
+  const showLangSwitcher = headerNav ? headerNav.showLanguageSwitcher : true;
+  const navLinks =
+    headerNav && headerNav.links.length > 0
+      ? [...headerNav.links]
+          .filter((l) => l.isVisible)
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+      : [
+          { id: 'f-trips', labelFr: t.nav.trips, labelAr: t.nav.trips, href: '/sejours', isVisible: true, sortOrder: 1 },
+          { id: 'f-why', labelFr: t.nav.whyUs, labelAr: t.nav.whyUs, href: '#pourquoi-nous', isVisible: true, sortOrder: 2 },
+          { id: 'f-team', labelFr: t.nav.about, labelAr: t.nav.about, href: '#equipe', isVisible: true, sortOrder: 3 },
+          { id: 'f-faq', labelFr: t.nav.faq, labelAr: t.nav.faq, href: '#faq', isVisible: true, sortOrder: 4 },
+          { id: 'f-private', labelFr: t.nav.privateQuote, labelAr: t.nav.privateQuote, href: '/devis-prive', isVisible: true, sortOrder: 5 },
+        ];
 
   const handleAnchorNav = (hash: string) => {
     setMobileOpen(false);
@@ -28,7 +43,7 @@ export const Header: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80">
       {/* Configurable Top Info Bar (Desktop only to honor mobile <=15% sticky height cap) */}
-      {settings && (
+      {settings && showTopBar && (
         <div className="hidden lg:block bg-slate-50 border-b border-slate-200/70">
           <div className="max-w-7xl mx-auto px-6 h-9 flex items-center justify-between text-xs text-slate-600">
             <div className="flex items-center gap-6">
@@ -87,73 +102,66 @@ export const Header: React.FC = () => {
           aria-label="Navigation principale"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
         >
-          <Link
-            to="/sejours"
-            className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1"
-          >
-            {t.nav.trips}
-          </Link>
-          <button
-            type="button"
-            onClick={() => handleAnchorNav('#pourquoi-nous')}
-            className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer"
-          >
-            {t.nav.whyUs}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleAnchorNav('#equipe')}
-            className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer"
-          >
-            {t.nav.about}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleAnchorNav('#faq')}
-            className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer"
-          >
-            {t.nav.faq}
-          </button>
-          <Link
-            to="/devis-prive"
-            className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1"
-          >
-            {t.nav.privateQuote}
-          </Link>
+          {navLinks.map((item) => {
+            const label = lang === 'ar' ? item.labelAr : item.labelFr;
+            if (item.href.startsWith('#')) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleAnchorNav(item.href)}
+                  className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer"
+                >
+                  {label}
+                </button>
+              );
+            }
+            return (
+              <Link
+                key={item.id}
+                to={item.href}
+                className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1"
+              >
+                {label}
+              </Link>
+            );
+          })}
         </nav>
 
         {/* Zone 3: Language Selector + Mobile Menu Toggle */}
         <div className="flex items-center gap-2.5 shrink-0">
-          <div
-            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"
-            role="group"
-            aria-label="Langue"
-          >
-            <button
-              type="button"
-              onClick={() => setLang('fr')}
-              aria-pressed={lang === 'fr'}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                lang === 'fr'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+          {showLangSwitcher && (
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+              role="group"
+              aria-label="Langue"
             >
-              FR
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('ar')}
-              aria-pressed={lang === 'ar'}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                lang === 'ar'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              العربية
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setLang('fr')}
+                aria-pressed={lang === 'fr'}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  lang === 'fr'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                FR
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('ar')}
+                aria-pressed={lang === 'ar'}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  lang === 'ar'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                العربية
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -170,48 +178,31 @@ export const Header: React.FC = () => {
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-1 shadow-lg">
-          <Link
-            to="/sejours"
-            onClick={() => setMobileOpen(false)}
-            className="block rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
-          >
-            {t.nav.trips}
-          </Link>
-          <button
-            type="button"
-            onClick={() => handleAnchorNav('#pourquoi-nous')}
-            className="w-full text-start rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
-          >
-            {t.nav.whyUs}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleAnchorNav('#equipe')}
-            className="w-full text-start rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
-          >
-            {t.nav.about}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleAnchorNav('#faq')}
-            className="w-full text-start rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
-          >
-            {t.nav.faq}
-          </button>
-          <Link
-            to="/devis-prive"
-            onClick={() => setMobileOpen(false)}
-            className="block rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
-          >
-            {t.nav.privateQuote}
-          </Link>
-          <Link
-            to="/contact"
-            onClick={() => setMobileOpen(false)}
-            className="block rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
-          >
-            {t.nav.contact}
-          </Link>
+          {navLinks.map((item) => {
+            const label = lang === 'ar' ? item.labelAr : item.labelFr;
+            if (item.href.startsWith('#')) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleAnchorNav(item.href)}
+                  className="w-full text-start rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  {label}
+                </button>
+              );
+            }
+            return (
+              <Link
+                key={item.id}
+                to={item.href}
+                onClick={() => setMobileOpen(false)}
+                className="block rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
+              >
+                {label}
+              </Link>
+            );
+          })}
 
           <div className="pt-3 mt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <a

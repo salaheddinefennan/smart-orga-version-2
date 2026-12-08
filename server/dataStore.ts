@@ -8,13 +8,69 @@ import type {
   MediaAsset,
   MediaFolder,
 } from '../src/types/smartorga.ts';
-import { createInitialSeedData, type PersistentDatabase } from './seedData.ts';
+import {
+  createDefaultAdminUsers,
+  createDefaultAnalytics,
+  createDefaultEmailTemplates,
+  createDefaultHeaderNav,
+  createDefaultImageOptimization,
+  createDefaultTravelSections,
+  createInitialSeedData,
+  type PersistentDatabase,
+} from './seedData.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'smartorga-store.json');
 const UPLOADS_ROOT = path.resolve(process.cwd(), 'public', 'uploads');
 
 let cachedDb: PersistentDatabase | null = null;
+
+function ensureSchemaDefaults(db: PersistentDatabase): boolean {
+  let mutated = false;
+  if (!Array.isArray(db.travelSections)) {
+    db.travelSections = createDefaultTravelSections(db.trips || []);
+    mutated = true;
+  }
+  if (!db.emailTemplates) {
+    db.emailTemplates = createDefaultEmailTemplates();
+    mutated = true;
+  }
+  if (!db.headerNav) {
+    db.headerNav = createDefaultHeaderNav();
+    mutated = true;
+  }
+  if (!db.imageOptimization) {
+    db.imageOptimization = createDefaultImageOptimization();
+    mutated = true;
+  }
+  if (!Array.isArray(db.adminUsers) || db.adminUsers.length === 0) {
+    db.adminUsers = createDefaultAdminUsers(db.adminAuth?.email || db.settings?.contactEmail);
+    mutated = true;
+  }
+  if (!db.analytics) {
+    db.analytics = createDefaultAnalytics();
+    mutated = true;
+  }
+  if (Array.isArray(db.trips)) {
+    db.trips.forEach((trip, index) => {
+      if (trip.imageDisplayMode === undefined) {
+        trip.imageDisplayMode = 'cover';
+        mutated = true;
+      }
+      if (trip.isAvailable === undefined) {
+        trip.isAvailable = true;
+        mutated = true;
+      }
+      if (!trip.nextDepartureDate) {
+        const d = new Date();
+        d.setDate(d.getDate() + (index + 1) * 7);
+        trip.nextDepartureDate = d.toISOString().slice(0, 10);
+        mutated = true;
+      }
+    });
+  }
+  return mutated;
+}
 
 export function getSupabaseAdminClient(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL?.trim();
@@ -44,7 +100,12 @@ export async function getDatabase(): Promise<PersistentDatabase> {
   if (cachedDb) return cachedDb;
   try {
     const raw = await fs.readFile(DATA_FILE, 'utf8');
-    cachedDb = JSON.parse(raw) as PersistentDatabase;
+    const parsed = JSON.parse(raw) as PersistentDatabase;
+    const upgraded = ensureSchemaDefaults(parsed);
+    cachedDb = parsed;
+    if (upgraded) {
+      await saveDatabase(parsed);
+    }
     return cachedDb;
   } catch {
     const seed = createInitialSeedData();

@@ -168,6 +168,106 @@ export interface TripGalleryImage {
   altAr: string;
 }
 
+export type TripImageDisplayMode = 'cover' | 'contain';
+
+export type TravelSectionSortMode =
+  | 'manual'
+  | 'newest'
+  | 'nearest_departure'
+  | 'popular'
+  | 'price_asc'
+  | 'price_desc';
+
+export interface HomepageTravelSection {
+  id: string;
+  slug: string;
+  titleFr: string;
+  titleAr: string;
+  subtitleFr: string;
+  subtitleAr: string;
+  isActive: boolean;
+  sortOrder: number;
+  sortMode: TravelSectionSortMode;
+  maxVisible: number;
+  showViewAll: boolean;
+  viewAllLabelFr: string;
+  viewAllLabelAr: string;
+  viewAllHref: string;
+  scrollDirection: 'ltr' | 'rtl';
+  autoplayEnabled: boolean;
+  autoplaySpeed: number; // ms between steps (1500 - 15000)
+  cardImageFit: 'auto' | 'cover' | 'contain';
+  /** Ordered list of Trip IDs linked to this section (relational join, never duplicates trips) */
+  tripIds: string[];
+  viewCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailTemplateItem {
+  subjectFr: string;
+  subjectAr: string;
+  bodyFr: string;
+  bodyAr: string;
+}
+
+export interface EmailTemplatesConfig {
+  agencyBooking: EmailTemplateItem;
+  customerConfirmation: EmailTemplateItem;
+  privateQuote: EmailTemplateItem;
+  updatedAt: string;
+}
+
+export interface HeaderNavLink {
+  id: string;
+  labelFr: string;
+  labelAr: string;
+  href: string;
+  isVisible: boolean;
+  sortOrder: number;
+}
+
+export interface HeaderNavConfig {
+  showTopBar: boolean;
+  showLanguageSwitcher: boolean;
+  showPrimaryCta: boolean;
+  primaryCtaLabelFr: string;
+  primaryCtaLabelAr: string;
+  primaryCtaHref: string;
+  links: HeaderNavLink[];
+  updatedAt: string;
+}
+
+export interface ImageOptimizationSettings {
+  preferredFormat: 'webp' | 'avif';
+  quality: number; // 0.5 - 0.95
+  maxWidth: number;
+  maxHeight: number;
+  thumbnailWidth: number;
+  skipAlreadyOptimized: boolean;
+  autoDeduplicate: boolean;
+  updatedAt: string;
+}
+
+export type AdminRole = 'super_admin' | 'admin' | 'editor';
+
+export interface AdminUserRecord {
+  id: string;
+  email: string;
+  fullName: string;
+  role: AdminRole;
+  status: 'active' | 'invited' | 'disabled';
+  lastLoginAt?: string;
+  createdAt: string;
+}
+
+export interface SiteAnalytics {
+  totalVisits: number;
+  dailyVisits: Array<{ date: string; visits: number; bookings: number }>;
+  searchTerms: Array<{ term: string; count: number; lastSearchedAt: string }>;
+  updatedAt: string;
+}
+
 export interface Trip {
   id: string;
   slug: string;
@@ -177,6 +277,9 @@ export interface Trip {
   status: 'draft' | 'published';
   isFeatured: boolean;
   isPopular: boolean;
+  isAvailable?: boolean;
+  nextDepartureDate?: string; // ISO YYYY-MM-DD for nearest_departure sorting & filtering
+  imageDisplayMode?: TripImageDisplayMode;
   titleFr: string;
   titleAr: string;
   locationLabelFr: string;
@@ -377,6 +480,8 @@ export interface IntegrationStatus {
 export interface PublicSiteBootstrap {
   settings: SiteSettings;
   homepage: HomepageConfig;
+  headerNav: HeaderNavConfig;
+  travelSections: HomepageTravelSection[];
   categories: TripCategory[];
   destinations: Destination[];
   trips: Trip[];

@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import type {
   BookingRequest,
   EmailDeliveryStatus,
+  EmailTemplatesConfig,
   PrivateTripRequest,
   SiteSettings,
 } from '../src/types/smartorga.ts';
@@ -14,6 +15,24 @@ function escapeHtml(value: string | number | undefined | null): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function interpolateTemplate(
+  template: string,
+  vars: Record<string, string | number | undefined | null>,
+  escapeValues: boolean,
+): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => {
+    const raw = String(vars[key] ?? '');
+    return escapeValues ? escapeHtml(raw) : raw.replace(/[\r\n]/g, ' ');
+  });
+}
+
+function textToSafeParagraphs(text: string): string {
+  return escapeHtml(text)
+    .split(/\n{2,}/)
+    .map((block) => `<p style="margin:0 0 14px;font-size:14px;color:#334155;line-height:1.7;">${block.replace(/\n/g, '<br/>')}</p>`)
+    .join('');
 }
 
 export interface EmailSendResult {
@@ -36,7 +55,11 @@ function getAppUrl(): string {
   return (process.env.APP_URL?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
-function buildAgencyBookingHtml(booking: BookingRequest, appUrl: string): string {
+function buildAgencyBookingHtml(
+  booking: BookingRequest,
+  appUrl: string,
+  customIntroText?: string,
+): string {
   const isAr = booking.language === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
   const adminLink = `${appUrl}/admin/bookings?ref=${encodeURIComponent(booking.bookingReference)}`;
@@ -54,9 +77,13 @@ function buildAgencyBookingHtml(booking: BookingRequest, appUrl: string): string
     </tr>
     <tr>
       <td style="padding:28px;">
-        <p style="margin:0 0 18px;font-size:14px;color:#475569;line-height:1.6;">
+        ${
+          customIntroText
+            ? textToSafeParagraphs(customIntroText)
+            : `<p style="margin:0 0 18px;font-size:14px;color:#475569;line-height:1.6;">
           ${isAr ? 'تم استلام طلب حجز جديد عبر الموقع. هذه رسالة طلب مبدئي بانتظار التواصل والتأكيد.' : 'Une nouvelle demande de réservation a été soumise sur le site. Il s’agit d’une demande en attente de confirmation par votre équipe.'}
-        </p>
+        </p>`
+        }
         <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:14px;">
           <tr><td style="padding:10px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">${isAr ? 'الرحلة' : 'Séjour'}</td><td style="padding:10px 0;border-bottom:1px solid #e2e8f0;font-weight:600;text-align:${isAr ? 'left' : 'right'};">${escapeHtml(booking.tripTitle)}</td></tr>
           <tr><td style="padding:10px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">${isAr ? 'الاسم الكامل' : 'Client'}</td><td style="padding:10px 0;border-bottom:1px solid #e2e8f0;font-weight:600;text-align:${isAr ? 'left' : 'right'};">${escapeHtml(booking.fullName)}</td></tr>
@@ -80,7 +107,11 @@ function buildAgencyBookingHtml(booking: BookingRequest, appUrl: string): string
 </html>`;
 }
 
-function buildCustomerConfirmationHtml(booking: BookingRequest, settings: SiteSettings): string {
+function buildCustomerConfirmationHtml(
+  booking: BookingRequest,
+  settings: SiteSettings,
+  customBodyText?: string,
+): string {
   const isAr = booking.language === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
   return `<!doctype html>
@@ -96,7 +127,10 @@ function buildCustomerConfirmationHtml(booking: BookingRequest, settings: SiteSe
     </tr>
     <tr>
       <td style="padding:28px;font-size:14px;line-height:1.7;color:#334155;">
-        <p style="margin:0 0 12px;">${isAr ? `مرحباً ${escapeHtml(booking.fullName)}،` : `Bonjour ${escapeHtml(booking.fullName)},`}</p>
+        ${
+          customBodyText
+            ? textToSafeParagraphs(customBodyText)
+            : `<p style="margin:0 0 12px;">${isAr ? `مرحباً ${escapeHtml(booking.fullName)}،` : `Bonjour ${escapeHtml(booking.fullName)},`}</p>
         <p style="margin:0 0 16px;">
           ${isAr
             ? `شكراً لتواصلك مع سمارت أورغا. تم تسجيل طلبك المبدئي للرحلة <strong>${escapeHtml(booking.tripTitle)}</strong> تحت الرقم المرجعي <strong>${escapeHtml(booking.bookingReference)}</strong>.`
@@ -106,8 +140,9 @@ function buildCustomerConfirmationHtml(booking: BookingRequest, settings: SiteSe
           ${isAr
             ? 'سيتواصل معك أحد مستشارينا قريباً عبر الهاتف أو واتساب لتأكيد التوفر وإتمام إجراءات الحجز.'
             : 'Un conseiller Smart Orga vous contactera très prochainement par téléphone ou WhatsApp pour confirmer la disponibilité et finaliser votre place.'}
-        </p>
-        <p style="margin:0;font-size:13px;color:#64748b;">WhatsApp : ${escapeHtml(settings.primaryWhatsapp)} · ${escapeHtml(settings.contactEmail)}</p>
+        </p>`
+        }
+        <p style="margin:12px 0 0;font-size:13px;color:#64748b;">WhatsApp : ${escapeHtml(settings.primaryWhatsapp)} · ${escapeHtml(settings.contactEmail)}</p>
       </td>
     </tr>
   </table>
@@ -115,7 +150,11 @@ function buildCustomerConfirmationHtml(booking: BookingRequest, settings: SiteSe
 </html>`;
 }
 
-function buildPrivateQuoteHtml(req: PrivateTripRequest, appUrl: string): string {
+function buildPrivateQuoteHtml(
+  req: PrivateTripRequest,
+  appUrl: string,
+  customBodyText?: string,
+): string {
   const isAr = req.language === 'ar';
   const dir = isAr ? 'rtl' : 'ltr';
   const adminLink = `${appUrl}/admin/bookings`;
@@ -132,6 +171,7 @@ function buildPrivateQuoteHtml(req: PrivateTripRequest, appUrl: string): string 
     </tr>
     <tr>
       <td style="padding:28px;font-size:14px;">
+        ${customBodyText ? textToSafeParagraphs(customBodyText) : ''}
         <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
           <tr><td style="padding:9px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Client</td><td style="padding:9px 0;border-bottom:1px solid #e2e8f0;font-weight:600;text-align:right;">${escapeHtml(req.fullName)}</td></tr>
           <tr><td style="padding:9px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Téléphone</td><td style="padding:9px 0;border-bottom:1px solid #e2e8f0;font-weight:600;text-align:right;">${escapeHtml(req.phone)}</td></tr>
@@ -156,6 +196,7 @@ function buildPrivateQuoteHtml(req: PrivateTripRequest, appUrl: string): string 
 export async function sendBookingEmails(
   booking: BookingRequest,
   settings: SiteSettings,
+  templates?: EmailTemplatesConfig,
 ): Promise<EmailSendResult> {
   const resend = getResendClient();
   if (!resend) {
@@ -170,16 +211,45 @@ export async function sendBookingEmails(
     process.env.AGENCY_NOTIFICATION_EMAIL?.trim() ||
     'contact@smartorga.ma';
 
+  const vars = {
+    reference: booking.bookingReference,
+    tripTitle: booking.tripTitle,
+    fullName: booking.fullName,
+    phone: booking.phone,
+    email: booking.email,
+    preferredDeparture: booking.preferredDeparture,
+    departureCity: booking.departureCity,
+    travelersCount: booking.travelersCount,
+    pricingOptionLabel: booking.pricingOptionLabel,
+    pricingOptionPrice: booking.pricingOptionPrice,
+  };
+  const isAr = booking.language === 'ar';
+
+  const agencySubject = templates?.agencyBooking
+    ? interpolateTemplate(
+        isAr ? templates.agencyBooking.subjectAr : templates.agencyBooking.subjectFr,
+        vars,
+        false,
+      )
+    : isAr
+      ? `[Smart Orga] طلب حجز جديد ${booking.bookingReference} — ${booking.tripTitle}`
+      : `[Smart Orga] Nouvelle demande ${booking.bookingReference} — ${booking.tripTitle}`;
+
+  const agencyBody = templates?.agencyBooking
+    ? interpolateTemplate(
+        isAr ? templates.agencyBooking.bodyAr : templates.agencyBooking.bodyFr,
+        vars,
+        false,
+      )
+    : undefined;
+
   try {
     const agencyResp = await resend.emails.send({
       from: getFromEmail(),
       to: [agencyTo],
       replyTo: booking.email,
-      subject:
-        booking.language === 'ar'
-          ? `[Smart Orga] طلب حجز جديد ${booking.bookingReference} — ${booking.tripTitle}`
-          : `[Smart Orga] Nouvelle demande ${booking.bookingReference} — ${booking.tripTitle}`,
-      html: buildAgencyBookingHtml(booking, getAppUrl()),
+      subject: agencySubject,
+      html: buildAgencyBookingHtml(booking, getAppUrl(), agencyBody),
     });
 
     if (agencyResp.error) {
@@ -187,15 +257,29 @@ export async function sendBookingEmails(
     }
 
     if (settings.sendCustomerConfirmation && booking.email) {
+      const custSubject = templates?.customerConfirmation
+        ? interpolateTemplate(
+            isAr ? templates.customerConfirmation.subjectAr : templates.customerConfirmation.subjectFr,
+            vars,
+            false,
+          )
+        : isAr
+          ? `Smart Orga — تأكيد استلام طلب الحجز ${booking.bookingReference}`
+          : `Smart Orga — Demande de réservation reçue (${booking.bookingReference})`;
+      const custBody = templates?.customerConfirmation
+        ? interpolateTemplate(
+            isAr ? templates.customerConfirmation.bodyAr : templates.customerConfirmation.bodyFr,
+            vars,
+            false,
+          )
+        : undefined;
+
       await resend.emails
         .send({
           from: getFromEmail(),
           to: [booking.email],
-          subject:
-            booking.language === 'ar'
-              ? `Smart Orga — تأكيد استلام طلب الحجز ${booking.bookingReference}`
-              : `Smart Orga — Demande de réservation reçue (${booking.bookingReference})`,
-          html: buildCustomerConfirmationHtml(booking, settings),
+          subject: custSubject,
+          html: buildCustomerConfirmationHtml(booking, settings, custBody),
         })
         .catch(() => undefined);
     }
@@ -212,6 +296,7 @@ export async function sendBookingEmails(
 export async function sendPrivateQuoteEmail(
   request: PrivateTripRequest,
   settings: SiteSettings,
+  templates?: EmailTemplatesConfig,
 ): Promise<EmailSendResult> {
   const resend = getResendClient();
   if (!resend) {
@@ -226,13 +311,39 @@ export async function sendPrivateQuoteEmail(
     process.env.AGENCY_NOTIFICATION_EMAIL?.trim() ||
     'contact@smartorga.ma';
 
+  const vars = {
+    reference: request.requestReference,
+    fullName: request.fullName,
+    phone: request.phone,
+    destination: request.desiredDestination,
+    groupSize: request.groupSize,
+    preferredDates: request.preferredDates,
+    budget: request.budget || 'Non précisé',
+  };
+  const isAr = request.language === 'ar';
+
+  const subject = templates?.privateQuote
+    ? interpolateTemplate(
+        isAr ? templates.privateQuote.subjectAr : templates.privateQuote.subjectFr,
+        vars,
+        false,
+      )
+    : `[Smart Orga] Devis sur-mesure ${request.requestReference} — ${request.desiredDestination}`;
+  const body = templates?.privateQuote
+    ? interpolateTemplate(
+        isAr ? templates.privateQuote.bodyAr : templates.privateQuote.bodyFr,
+        vars,
+        false,
+      )
+    : undefined;
+
   try {
     const resp = await resend.emails.send({
       from: getFromEmail(),
       to: [agencyTo],
       replyTo: request.email,
-      subject: `[Smart Orga] Devis sur-mesure ${request.requestReference} — ${request.desiredDestination}`,
-      html: buildPrivateQuoteHtml(request, getAppUrl()),
+      subject,
+      html: buildPrivateQuoteHtml(request, getAppUrl(), body),
     });
 
     if (resp.error) {

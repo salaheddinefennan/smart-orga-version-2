@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { RecentlyViewedSection } from '../components/RecentlyViewedSection';
 import { SmartImage } from '../components/SmartImage';
+import { TravelSectionCarousel } from '../components/TravelSectionCarousel';
 import { TripSearchSection } from '../components/TripSearchSection';
 import { useSite } from '../context/SiteContext';
 import { usePageSeo } from '../lib/seo';
@@ -151,6 +152,23 @@ export const HomePage: React.FC = () => {
   const heroTrips = featuredTrips.length > 0 ? featuredTrips : data.trips.slice(0, 3);
   const currentHeroTrip = heroTrips[heroSlideIdx % Math.max(1, heroTrips.length)];
 
+  // Desktop Hero slides prioritize the Merzouga promotional poster first to match the original reference
+  const desktopHeroTrips = [...heroTrips].sort((a, b) => {
+    if (a.slug === 'voyage-merzouga-desert-aventure') return -1;
+    if (b.slug === 'voyage-merzouga-desert-aventure') return 1;
+    return 0;
+  });
+  const currentDesktopHeroTrip =
+    desktopHeroTrips[heroSlideIdx % Math.max(1, desktopHeroTrips.length)];
+
+  const getDesktopHeroPosterUrl = (trip: NonNullable<typeof currentDesktopHeroTrip>): string => {
+    const isDefaultGeneratedStock = trip.coverImageUrl.startsWith('/src/assets/images/');
+    if (trip.slug === 'voyage-merzouga-desert-aventure' && isDefaultGeneratedStock) {
+      return '/assets/hero-poster-merzouga.png';
+    }
+    return trip.coverImageUrl;
+  };
+
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRevErr(null);
@@ -189,16 +207,16 @@ export const HomePage: React.FC = () => {
 
     switch (key) {
       case 'hero': {
-        const heroCategory = currentHeroTrip
-          ? data.categories.find((cat) => cat.slug === currentHeroTrip.categorySlug)
+        const desktopHeroCategory = currentDesktopHeroTrip
+          ? data.categories.find((cat) => cat.slug === currentDesktopHeroTrip.categorySlug)
           : undefined;
-        const heroCategoryLabel = heroCategory
+        const desktopHeroCategoryLabel = desktopHeroCategory
           ? lang === 'ar'
-            ? heroCategory.nameAr
-            : heroCategory.nameFr
+            ? desktopHeroCategory.nameAr
+            : desktopHeroCategory.nameFr
           : lang === 'ar'
-            ? currentHeroTrip?.locationLabelAr
-            : currentHeroTrip?.locationLabelFr;
+            ? currentDesktopHeroTrip?.locationLabelAr
+            : currentDesktopHeroTrip?.locationLabelFr;
 
         const statStyles = [
           {
@@ -221,7 +239,7 @@ export const HomePage: React.FC = () => {
         return (
           <section
             key="hero"
-            className="bg-white lg:bg-gradient-to-b lg:from-[#F8FBFE] lg:to-white pt-8 pb-14 lg:pt-10 lg:pb-14"
+            className="bg-white lg:bg-[#F8FAFC] pt-8 pb-14 lg:pt-10 lg:pb-6"
           >
             <div className="max-w-7xl mx-auto px-4 sm:px-6">
               {/* Mobile Hero Layout — Preserved Untouched */}
@@ -385,20 +403,23 @@ export const HomePage: React.FC = () => {
                 )}
               </div>
 
-              {/* Desktop Hero Layout — Original Smart Orga Reference Composition (55% / 40%) */}
-              <div className="hidden lg:grid lg:grid-cols-[55%_40%] lg:justify-between lg:items-center gap-10">
-                {/* Left Column (~55%) */}
-                <div className="flex flex-col">
-                  {/* Eyebrow label */}
-                  <div className="inline-flex items-center gap-2 rounded-full border border-[#D4E6F4] bg-[#EFF6FC] px-4 py-1.5 w-fit mb-5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#2D73A5]" aria-hidden="true" />
+              {/* Desktop Hero Layout — Unified Background & Aligned Card (Top=Headline, Bottom=Row 1 Categories) */}
+              <div className="hidden lg:grid lg:grid-cols-[minmax(0,56.5%)_minmax(0,40.5%)] lg:justify-between lg:items-start lg:gap-6 xl:gap-8">
+                {/* Left Column (~56.5%) */}
+                <div className="flex flex-col min-w-0">
+                  {/* Eyebrow label with animated live-style blue indicator dot */}
+                  <div className="inline-flex items-center gap-2.5 rounded-full border border-[#D4E6F4] bg-[#EFF6FC] px-4 py-1.5 w-fit mb-5">
+                    <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                      <span className="so-live-dot-ring absolute inline-flex h-full w-full rounded-full bg-[#2D73A5]/45 motion-reduce:hidden" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-[#2D73A5] shadow-[0_0_6px_rgba(45,115,165,0.55)]" />
+                    </span>
                     <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#2D73A5]">
                       {lang === 'ar' ? homepage.hero.kickerAr : homepage.hero.kickerFr}
                     </span>
                   </div>
 
                   {/* Main heading: 3 explicit lines, dark navy / Smart Orga blue / dark navy */}
-                  <h1 className="text-[2.85rem] xl:text-[3.45rem] font-extrabold tracking-[-0.025em] leading-[1.09]">
+                  <h1 className="text-[2.8rem] xl:text-[3.5rem] font-extrabold tracking-[-0.025em] leading-[1.08]">
                     <span className="block text-[#0F172A]">
                       {lang === 'ar' ? homepage.hero.headlineAr : homepage.hero.headlineFr}
                     </span>
@@ -414,8 +435,8 @@ export const HomePage: React.FC = () => {
                     </span>
                   </h1>
 
-                  {/* Description */}
-                  <p className="mt-5 text-[15.5px] xl:text-[16px] text-slate-600 leading-[1.68] max-w-[565px]">
+                  {/* Description (~4 comfortable lines matching reference width) */}
+                  <p className="mt-5 text-[15.5px] xl:text-[16px] text-slate-600 leading-[1.68] max-w-[615px]">
                     {lang === 'ar' ? homepage.hero.descriptionAr : homepage.hero.descriptionFr}
                   </p>
 
@@ -448,7 +469,7 @@ export const HomePage: React.FC = () => {
 
                   {/* Statistics Row with Colored Icon Containers */}
                   {homepage.trustStats.length > 0 && (
-                    <div className="mt-6 pt-5 border-t border-slate-200/75 flex items-center gap-7 xl:gap-10 max-w-[565px]">
+                    <div className="mt-6 pt-5 border-t border-slate-200/75 flex items-center gap-7 xl:gap-11 max-w-[615px]">
                       {homepage.trustStats.slice(0, 3).map((stat, idx) => {
                         const style = statStyles[idx % statStyles.length];
                         const StatIcon = style.icon;
@@ -473,78 +494,102 @@ export const HomePage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Category Buttons — Two Compact Rows */}
+                  {/* Category Buttons — Exactly Two Rows (4 buttons + 2 buttons) */}
                   {data.categories.length > 0 && (
                     <div className="mt-6">
                       <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-slate-400 mb-2.5">
                         {lang === 'ar' ? `${t.hero.exploreByUniverse} :` : 'EXPLORER PAR UNIVERS :'}
                       </p>
-                      <div className="flex flex-wrap gap-2 max-w-[565px]">
-                        {data.categories.slice(0, 6).map((cat) => (
-                          <Link
-                            key={cat.id}
-                            to={`/sejours?category=${encodeURIComponent(cat.slug)}`}
-                            className="px-3.5 py-2 rounded-lg border border-slate-200/90 bg-white text-[12.5px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#2D73A5] hover:text-[#2D73A5] transition-colors whitespace-nowrap"
-                          >
-                            {lang === 'ar' ? cat.nameAr : cat.nameFr}
-                          </Link>
-                        ))}
+                      <div className="space-y-2">
+                        <div className="flex flex-nowrap items-center gap-2">
+                          {data.categories.slice(0, 4).map((cat) => (
+                            <Link
+                              key={cat.id}
+                              to={`/sejours?category=${encodeURIComponent(cat.slug)}`}
+                              className="px-3 xl:px-3.5 py-2 rounded-lg border border-slate-200/90 bg-white text-[12px] xl:text-[12.5px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#2D73A5] hover:text-[#2D73A5] transition-colors whitespace-nowrap"
+                            >
+                              {lang === 'ar' ? cat.nameAr : cat.nameFr}
+                            </Link>
+                          ))}
+                        </div>
+                        {data.categories.length > 4 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {data.categories.slice(4, 6).map((cat) => (
+                              <Link
+                                key={cat.id}
+                                to={`/sejours?category=${encodeURIComponent(cat.slug)}`}
+                                className="px-3 xl:px-3.5 py-2 rounded-lg border border-slate-200/90 bg-white text-[12px] xl:text-[12.5px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#2D73A5] hover:text-[#2D73A5] transition-colors whitespace-nowrap"
+                              >
+                                {lang === 'ar' ? cat.nameAr : cat.nameFr}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* Right Column (~40%): Featured Trip Card */}
-                {currentHeroTrip && (
+                {/* Right Column: Compact Featured Trip Card aligned Top=Headline, Bottom≈Row 1 Categories */}
+                {currentDesktopHeroTrip && (
                   <div
-                    className="relative group"
+                    className="relative group w-full max-w-[420px] xl:max-w-[458px] lg:mt-[48px] xl:mt-[50px]"
                     onMouseEnter={() => setHeroPaused(true)}
                     onMouseLeave={() => setHeroPaused(false)}
                   >
-                    <div className="relative aspect-[1/1.05] w-full rounded-[22px] overflow-hidden shadow-[0_20px_50px_-14px_rgba(15,23,42,0.24)] bg-slate-900">
+                    <div className="relative w-full rounded-[22px] overflow-hidden shadow-[0_18px_44px_-14px_rgba(15,23,42,0.24)] bg-[#0B1220]">
                       <Link
-                        to={`/sejours/${currentHeroTrip.slug}`}
-                        className="block w-full h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5]"
+                        to={`/sejours/${currentDesktopHeroTrip.slug}`}
+                        className="block w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5]"
                       >
-                        <SmartImage
-                          src={currentHeroTrip.coverImageUrl}
-                          alt={lang === 'ar' ? currentHeroTrip.titleAr : currentHeroTrip.titleFr}
-                          priority
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                        />
+                        {/* Unobstructed Promotional Poster Artwork (Proportional Compact Frame) */}
+                        <div className="relative aspect-[482/348] w-full overflow-hidden bg-slate-900">
+                          <SmartImage
+                            src={getDesktopHeroPosterUrl(currentDesktopHeroTrip)}
+                            alt={
+                              lang === 'ar'
+                                ? currentDesktopHeroTrip.titleAr
+                                : currentDesktopHeroTrip.titleFr
+                            }
+                            priority
+                            className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.02]"
+                          />
+                          {/* Controlled soft edge gradient only at bottom seam for seamless blend */}
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#0B1220] via-[#0B1220]/55 to-transparent"
+                          />
+                        </div>
 
-                        {/* Subtle dark bottom gradient for text legibility */}
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 bg-gradient-to-t from-slate-950/92 via-slate-950/35 to-transparent"
-                        />
-
-                        {/* Bottom Content Overlay */}
-                        <div className="absolute bottom-0 inset-x-0 p-6 text-white">
-                          {heroCategoryLabel && (
-                            <span className="inline-block rounded-full bg-[#2D73A5] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-white mb-2.5 shadow-sm">
-                              {heroCategoryLabel}
+                        {/* Readable Trip Details Seated Cleanly Below Poster Artwork */}
+                        <div className="relative px-5 pt-1.5 pb-3.5 text-white bg-[#0B1220]">
+                          {desktopHeroCategoryLabel && (
+                            <span className="inline-block rounded-full bg-[#2D73A5] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-white mb-1 shadow-sm">
+                              {desktopHeroCategoryLabel}
                             </span>
                           )}
-                          <h2 className="text-[1.35rem] xl:text-[1.48rem] font-extrabold leading-[1.24] text-white line-clamp-2 drop-shadow-sm">
-                            {lang === 'ar' ? currentHeroTrip.titleAr : currentHeroTrip.titleFr}
-                          </h2>
-                          <p className="mt-1.5 text-[13.5px] text-white/85 leading-relaxed line-clamp-2">
+                          <h2 className="text-[1.15rem] xl:text-[1.24rem] font-extrabold leading-[1.24] text-white line-clamp-2">
                             {lang === 'ar'
-                              ? currentHeroTrip.shortDescriptionAr
-                              : currentHeroTrip.shortDescriptionFr}
+                              ? currentDesktopHeroTrip.titleAr
+                              : currentDesktopHeroTrip.titleFr}
+                          </h2>
+                          <p className="mt-1 text-[12.5px] text-slate-300 leading-[1.48] line-clamp-2">
+                            {lang === 'ar'
+                              ? currentDesktopHeroTrip.shortDescriptionAr
+                              : currentDesktopHeroTrip.shortDescriptionFr}
                           </p>
-                          <div className="mt-3 pt-3 border-t border-white/15 flex items-center justify-between gap-3 text-xs text-white/90">
+                          <div className="mt-2 pt-2 border-t border-white/10 flex items-center justify-between gap-3 text-xs text-slate-200">
                             <span className="font-medium truncate">
                               {lang === 'ar'
-                                ? currentHeroTrip.durationAr
-                                : currentHeroTrip.durationFr}{' '}
+                                ? currentDesktopHeroTrip.durationAr
+                                : currentDesktopHeroTrip.durationFr}{' '}
                               ·{' '}
                               <strong className="font-bold text-white tabular-nums">
-                                {currentHeroTrip.startingPrice} {currentHeroTrip.currency}
+                                {currentDesktopHeroTrip.startingPrice}{' '}
+                                {currentDesktopHeroTrip.currency}
                               </strong>
                             </span>
-                            <span className="inline-flex items-center gap-1 font-semibold text-white group-hover:underline shrink-0">
+                            <span className="inline-flex items-center gap-1 font-semibold text-sky-300 group-hover:text-white transition-colors shrink-0">
                               <span>{t.hero.viewTrip}</span>
                               <ArrowRight
                                 className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`}
@@ -556,10 +601,10 @@ export const HomePage: React.FC = () => {
                       </Link>
 
                       {/* Top-right compact slide indicators pill */}
-                      {heroTrips.length > 1 && (
-                        <div className="absolute top-4 end-4 z-10 flex items-center gap-1.5 rounded-full bg-slate-950/45 backdrop-blur-sm px-2.5 py-1.5">
-                          {heroTrips.map((tr, idx) => {
-                            const active = idx === heroSlideIdx % heroTrips.length;
+                      {desktopHeroTrips.length > 1 && (
+                        <div className="absolute top-3 end-3 z-10 flex items-center gap-1.5 rounded-full bg-slate-950/80 backdrop-blur-md px-3 py-1.5 shadow-sm">
+                          {desktopHeroTrips.map((tr, idx) => {
+                            const active = idx === heroSlideIdx % desktopHeroTrips.length;
                             return (
                               <button
                                 key={tr.id}
@@ -568,7 +613,7 @@ export const HomePage: React.FC = () => {
                                 onClick={() => setHeroSlideIdx(idx)}
                                 className={`h-1.5 rounded-full transition-all cursor-pointer ${
                                   active
-                                    ? 'w-4 bg-white'
+                                    ? 'w-5 bg-white'
                                     : 'w-1.5 bg-white/55 hover:bg-white/85'
                                 }`}
                               />
@@ -578,25 +623,28 @@ export const HomePage: React.FC = () => {
                       )}
 
                       {/* Subtle edge prev/next buttons on hover */}
-                      {heroTrips.length > 1 && (
+                      {desktopHeroTrips.length > 1 && (
                         <>
                           <button
                             type="button"
                             aria-label="Séjour précédent"
                             onClick={() =>
                               setHeroSlideIdx(
-                                (i) => (i - 1 + heroTrips.length) % heroTrips.length,
+                                (i) =>
+                                  (i - 1 + desktopHeroTrips.length) % desktopHeroTrips.length,
                               )
                             }
-                            className="absolute start-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-950/40 backdrop-blur-sm text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-950/65 transition-all cursor-pointer"
+                            className="absolute start-3 top-[38%] -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-950/50 backdrop-blur-sm text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-950/75 transition-all cursor-pointer"
                           >
                             <ChevronLeft className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
                             aria-label="Séjour suivant"
-                            onClick={() => setHeroSlideIdx((i) => (i + 1) % heroTrips.length)}
-                            className="absolute end-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-950/40 backdrop-blur-sm text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-950/65 transition-all cursor-pointer"
+                            onClick={() =>
+                              setHeroSlideIdx((i) => (i + 1) % desktopHeroTrips.length)
+                            }
+                            className="absolute end-3 top-[38%] -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-950/50 backdrop-blur-sm text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-950/75 transition-all cursor-pointer"
                           >
                             <ChevronRight className="w-4 h-4" />
                           </button>
@@ -611,8 +659,59 @@ export const HomePage: React.FC = () => {
         );
       }
 
-      case 'trips':
-        return <TripSearchSection key="trips" pageSize={6} />;
+      case 'trips': {
+        const activeTravelSections = (data.travelSections || [])
+          .filter((sec) => sec.isActive)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+
+        if (activeTravelSections.length === 0) {
+          return <TripSearchSection key="trips" pageSize={6} />;
+        }
+
+        const catMap = new Map<string, string>();
+        for (const c of data.categories) {
+          catMap.set(c.slug, lang === 'ar' ? c.nameAr : c.nameFr);
+        }
+
+        return (
+          <div key="trips" id="sejours" className="divide-y divide-slate-200/70 border-b border-slate-200/70">
+            {activeTravelSections.map((section, idx) => (
+              <TravelSectionCarousel
+                key={section.id}
+                section={section}
+                allTrips={data.trips}
+                categoryMap={catMap}
+                surface={idx % 2 === 0 ? 'slate' : 'white'}
+              />
+            ))}
+
+            {/* Quick All-Trips Explore Banner linking to dedicated /sejours catalog */}
+            <div className="bg-[#F8FAFC] py-8">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#2D73A5]">
+                    {t.search.eyebrow}
+                  </p>
+                  <p className="text-lg font-extrabold text-slate-900 mt-0.5">
+                    {lang === 'ar'
+                      ? `اكتشف جميع الرحلات المنظمة (${data.trips.length} رحلات متاحة)`
+                      : `Explorez l’ensemble de nos séjours organisés (${data.trips.length} disponibles)`}
+                  </p>
+                </div>
+                <Link
+                  to="/sejours"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#2D73A5] px-5 py-3 text-sm font-semibold text-white hover:bg-[#235D87] transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {lang === 'ar' ? 'تصفح وتصفية جميع الرحلات' : 'Voir et filtrer tous les séjours'}
+                  </span>
+                  <ArrowRight className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        );
+      }
 
       case 'recently_viewed':
         return <RecentlyViewedSection key="recently_viewed" />;
@@ -1039,7 +1138,7 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div>
+    <div className="lg:[&>#sejours]:bg-[#F8FAFC] lg:[&>#sejours]:border-t-0 lg:[&>#sejours]:pt-8">
       {homepage.sectionOrder.map((sectionKey) => renderSection(sectionKey))}
 
       {/* Customer Review Submission Modal */}

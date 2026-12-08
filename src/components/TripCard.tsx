@@ -43,18 +43,26 @@ export const TripCard: React.FC<TripCardProps> = ({ trip, categoryName }) => {
       {/* Media Container (clicks navigate to dedicated /sejours/:slug page) */}
       <Link
         to={`/sejours/${trip.slug}`}
-        className="relative block aspect-[4/3] bg-slate-100 overflow-hidden focus-visible:outline-offset-[-2px]"
+        className={`relative block aspect-square overflow-hidden focus-visible:outline-offset-[-2px] ${
+          trip.imageDisplayMode === 'contain' ? 'bg-[#0B1220]' : 'bg-slate-100'
+        }`}
       >
         <SmartImage
           src={trip.thumbnailUrl || trip.coverImageUrl}
           alt={title}
           fallbackTitle={title}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          className={`w-full h-full transition-transform duration-300 ${
+            trip.imageDisplayMode === 'contain'
+              ? 'object-contain p-1 group-hover:scale-[1.015]'
+              : 'object-cover group-hover:scale-[1.03]'
+          }`}
         />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-slate-950/35"
-        />
+        {trip.imageDisplayMode !== 'contain' && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-950/10 to-slate-950/30"
+          />
+        )}
 
         {/* Top overlay info */}
         <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2 text-xs font-medium text-white">

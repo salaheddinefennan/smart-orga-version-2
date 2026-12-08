@@ -1,13 +1,19 @@
 import type {
   ActivityLog,
+  AdminUserRecord,
   BookingRequest,
   Destination,
+  EmailTemplatesConfig,
   FaqItem,
   GalleryItem,
+  HeaderNavConfig,
   HomepageConfig,
+  HomepageTravelSection,
+  ImageOptimizationSettings,
   LegalPage,
   MediaAsset,
   PrivateTripRequest,
+  SiteAnalytics,
   SiteSettings,
   TeamMember,
   Testimonial,
@@ -25,6 +31,12 @@ export const IMG_CHEFCHAOUEN = '/src/assets/images/trip_chefchaouen_belyounech_1
 export interface PersistentDatabase {
   settings: SiteSettings;
   homepage: HomepageConfig;
+  headerNav: HeaderNavConfig;
+  travelSections: HomepageTravelSection[];
+  emailTemplates: EmailTemplatesConfig;
+  imageOptimization: ImageOptimizationSettings;
+  adminUsers: AdminUserRecord[];
+  analytics: SiteAnalytics;
   categories: TripCategory[];
   destinations: Destination[];
   trips: Trip[];
@@ -42,6 +54,203 @@ export interface PersistentDatabase {
     passwordHash: string;
     salt: string;
     createdAt: string;
+  };
+}
+
+export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSection[] {
+  const now = new Date().toISOString();
+  const bySlug = (slug: string) => trips.find((t) => t.slug === slug)?.id;
+  const allIds = trips.filter((t) => t.status === 'published').map((t) => t.id);
+
+  const weeklyIds = [
+    bySlug('excursion-marrakech-imlil-agafay'),
+    bySlug('voyage-ouzoud-marrakech-beni-mellal'),
+    bySlug('voyage-merzouga-desert-aventure'),
+    bySlug('grand-nord-tanger-belyounech-chefchaouen'),
+  ].filter(Boolean) as string[];
+
+  const desertIds = [
+    bySlug('voyage-merzouga-desert-aventure'),
+    bySlug('aux-portes-du-desert-merzouga-ouarzazate'),
+    bySlug('dakhla-la-dune-blanche'),
+    bySlug('excursion-marrakech-imlil-agafay'),
+  ].filter(Boolean) as string[];
+
+  const offersIds = [
+    bySlug('voyage-ouzoud-marrakech-beni-mellal'),
+    bySlug('voyage-merzouga-desert-aventure'),
+    bySlug('grand-nord-tanger-belyounech-chefchaouen'),
+    bySlug('dakhla-la-dune-blanche'),
+  ].filter(Boolean) as string[];
+
+  return [
+    {
+      id: 'sec-weekly-trips',
+      slug: 'voyages-de-la-semaine',
+      titleFr: 'Voyages de la Semaine',
+      titleAr: 'رحلات هذا الأسبوع',
+      subtitleFr: 'Départs garantis chaque vendredi depuis Casablanca et Rabat avec transport climatisé et hébergement sélectionné.',
+      subtitleAr: 'انطلاقات مضمونة كل يوم جمعة من الدار البيضاء والرباط مع نقل سياحي مريح وإقامة مختارة.',
+      isActive: true,
+      sortOrder: 1,
+      sortMode: 'manual',
+      maxVisible: 8,
+      showViewAll: true,
+      viewAllLabelFr: 'Voir tous les voyages',
+      viewAllLabelAr: 'عرض جميع الرحلات',
+      viewAllHref: '/sejours',
+      scrollDirection: 'ltr',
+      autoplayEnabled: true,
+      autoplaySpeed: 4200,
+      cardImageFit: 'auto',
+      tripIds: weeklyIds.length > 0 ? weeklyIds : allIds.slice(0, 4),
+      viewCount: 184,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'sec-desert-adventure',
+      slug: 'desert-et-grand-sud',
+      titleFr: 'Désert, Sahara & Grand Sud',
+      titleAr: 'الصحراء والجنوب المغربي',
+      subtitleFr: 'Merzouga, Ouarzazate, Dakhla et nuits étoilées en bivouac supérieur.',
+      subtitleAr: 'مرزوكة، ورزازات، الداخلة وليالي ساحرة تحت النجوم في مخيمات مجهزة.',
+      isActive: true,
+      sortOrder: 2,
+      sortMode: 'manual',
+      maxVisible: 8,
+      showViewAll: true,
+      viewAllLabelFr: 'Explorer tous les séjours',
+      viewAllLabelAr: 'استكشف كل الرحلات',
+      viewAllHref: '/sejours',
+      scrollDirection: 'rtl',
+      autoplayEnabled: true,
+      autoplaySpeed: 4600,
+      cardImageFit: 'auto',
+      tripIds: desertIds.length > 0 ? desertIds : allIds.slice(0, 4),
+      viewCount: 142,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'sec-special-offers',
+      slug: 'offres-speciales',
+      titleFr: 'Offres Spéciales & Bons Plans',
+      titleAr: 'عروض خاصة وأفضل الأسعار',
+      subtitleFr: 'Profitez de nos tarifs promotionnels sur les séjours les plus appréciés de la saison.',
+      subtitleAr: 'استفد من أسعارنا التفضيلية على أكثر الرحلات طلباً هذا الموسم.',
+      isActive: true,
+      sortOrder: 3,
+      sortMode: 'price_asc',
+      maxVisible: 6,
+      showViewAll: true,
+      viewAllLabelFr: 'Voir toutes les offres',
+      viewAllLabelAr: 'عرض جميع العروض',
+      viewAllHref: '/sejours',
+      scrollDirection: 'ltr',
+      autoplayEnabled: false,
+      autoplaySpeed: 4500,
+      cardImageFit: 'auto',
+      tripIds: offersIds.length > 0 ? offersIds : allIds,
+      viewCount: 119,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+export function createDefaultEmailTemplates(): EmailTemplatesConfig {
+  const now = new Date().toISOString();
+  return {
+    agencyBooking: {
+      subjectFr: '[Smart Orga] Nouvelle demande {{reference}} — {{tripTitle}}',
+      subjectAr: '[Smart Orga] طلب حجز جديد {{reference}} — {{tripTitle}}',
+      bodyFr:
+        'Une nouvelle demande de réservation a été soumise sur le site par {{fullName}} ({{phone}}).\nSéjour : {{tripTitle}}\nDépart souhaité : {{preferredDeparture}} ({{departureCity}})\nVoyageurs : {{travelersCount}}\nFormule : {{pricingOptionLabel}} ({{pricingOptionPrice}} MAD)\n\nConnectez-vous à /admin pour confirmer et contacter le client.',
+      bodyAr:
+        'تم استلام طلب حجز جديد عبر الموقع من {{fullName}} ({{phone}}).\nالرحلة: {{tripTitle}}\nتاريخ الانطلاق المفضل: {{preferredDeparture}} ({{departureCity}})\nعدد المسافرين: {{travelersCount}}\nالباقة: {{pricingOptionLabel}} ({{pricingOptionPrice}} درهم)\n\nيرجى فتح لوحة التحكم /admin للتواصل وتأكيد الحجز.',
+    },
+    customerConfirmation: {
+      subjectFr: 'Smart Orga — Demande de réservation reçue ({{reference}})',
+      subjectAr: 'Smart Orga — تأكيد استلام طلب الحجز ({{reference}})',
+      bodyFr:
+        'Bonjour {{fullName}},\n\nMerci pour votre confiance ! Votre demande de pré-réservation pour le séjour « {{tripTitle}} » a bien été enregistrée sous la référence {{reference}}.\n\nUn conseiller Smart Orga vous contactera très prochainement par téléphone ou WhatsApp pour confirmer la disponibilité et finaliser votre place.',
+      bodyAr:
+        'مرحباً {{fullName}}،\n\nشكراً لثقتك في سمارت أورغا! تم تسجيل طلب الحجز المبدئي الخاص بك لرحلة « {{tripTitle}} » تحت الرقم المرجعي {{reference}}.\n\nسيتواصل معك أحد مستشارينا قريباً عبر الهاتف أو واتساب لتأكيد التوفر وإتمام الحجز.',
+    },
+    privateQuote: {
+      subjectFr: '[Smart Orga] Devis sur-mesure {{reference}} — {{destination}}',
+      subjectAr: '[Smart Orga] طلب عرض سعر خاص {{reference}} — {{destination}}',
+      bodyFr:
+        'Nouvelle demande de voyage privé / entreprise soumise par {{fullName}} ({{phone}}).\nDestination souhaitée : {{destination}}\nGroupe : {{groupSize}} personnes · Dates : {{preferredDates}}\nBudget estimé : {{budget}}',
+      bodyAr:
+        'طلب جديد لرحلة خاصة أو للشركات من {{fullName}} ({{phone}}).\nالوجهة المطلوبة: {{destination}}\nعدد المشاركين: {{groupSize}} · التواريخ: {{preferredDates}}\nالميزانية: {{budget}}',
+    },
+    updatedAt: now,
+  };
+}
+
+export function createDefaultHeaderNav(): HeaderNavConfig {
+  const now = new Date().toISOString();
+  return {
+    showTopBar: true,
+    showLanguageSwitcher: true,
+    showPrimaryCta: true,
+    primaryCtaLabelFr: 'Réserver sur WhatsApp',
+    primaryCtaLabelAr: 'احجز عبر واتساب',
+    primaryCtaHref: '/sejours',
+    links: [
+      { id: 'nav-home', labelFr: 'Accueil', labelAr: 'الرئيسية', href: '/', isVisible: true, sortOrder: 1 },
+      { id: 'nav-trips', labelFr: 'Tous les séjours', labelAr: 'جميع الرحلات', href: '/sejours', isVisible: true, sortOrder: 2 },
+      { id: 'nav-private', labelFr: 'Voyage Privé', labelAr: 'رحلة خاصة', href: '/devis-prive', isVisible: true, sortOrder: 3 },
+      { id: 'nav-about', labelFr: 'À propos', labelAr: 'من نحن', href: '/a-propos', isVisible: true, sortOrder: 4 },
+      { id: 'nav-contact', labelFr: 'Contact', labelAr: 'اتصل بنا', href: '/contact', isVisible: true, sortOrder: 5 },
+    ],
+    updatedAt: now,
+  };
+}
+
+export function createDefaultImageOptimization(): ImageOptimizationSettings {
+  return {
+    preferredFormat: 'webp',
+    quality: 0.82,
+    maxWidth: 1600,
+    maxHeight: 1600,
+    thumbnailWidth: 480,
+    skipAlreadyOptimized: true,
+    autoDeduplicate: true,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function createDefaultAdminUsers(primaryEmail?: string): AdminUserRecord[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'adm-owner',
+      email: primaryEmail || 'contact@smartorga.ma',
+      fullName: 'Direction Smart Orga',
+      role: 'super_admin',
+      status: 'active',
+      lastLoginAt: now,
+      createdAt: now,
+    },
+  ];
+}
+
+export function createDefaultAnalytics(): SiteAnalytics {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    totalVisits: 1240,
+    dailyVisits: [{ date: today, visits: 42, bookings: 0 }],
+    searchTerms: [
+      { term: 'merzouga', count: 64, lastSearchedAt: new Date().toISOString() },
+      { term: 'imlil', count: 48, lastSearchedAt: new Date().toISOString() },
+      { term: 'ouzoud', count: 41, lastSearchedAt: new Date().toISOString() },
+      { term: 'dakhla', count: 35, lastSearchedAt: new Date().toISOString() },
+      { term: 'chefchaouen', count: 29, lastSearchedAt: new Date().toISOString() },
+    ],
+    updatedAt: new Date().toISOString(),
   };
 }
 
@@ -1543,12 +1752,30 @@ export function createInitialSeedData(): PersistentDatabase {
     },
   ];
 
+  // Add default nextDepartureDate and imageDisplayMode metadata to seeded trips
+  const enrichedTrips: Trip[] = trips.map((trip, index) => {
+    const dep = new Date();
+    dep.setDate(dep.getDate() + ((index + 1) * 7));
+    return {
+      ...trip,
+      isAvailable: trip.isAvailable ?? true,
+      imageDisplayMode: trip.imageDisplayMode ?? 'cover',
+      nextDepartureDate: trip.nextDepartureDate || dep.toISOString().slice(0, 10),
+    };
+  });
+
   return {
     settings,
     homepage,
+    headerNav: createDefaultHeaderNav(),
+    travelSections: createDefaultTravelSections(enrichedTrips),
+    emailTemplates: createDefaultEmailTemplates(),
+    imageOptimization: createDefaultImageOptimization(),
+    adminUsers: createDefaultAdminUsers(settings.contactEmail),
+    analytics: createDefaultAnalytics(),
     categories,
     destinations,
-    trips,
+    trips: enrichedTrips,
     team,
     testimonials,
     faqs,
