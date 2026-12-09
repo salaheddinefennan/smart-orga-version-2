@@ -25,6 +25,13 @@ const UPLOADS_ROOT = path.resolve(process.cwd(), 'public', 'uploads');
 
 let cachedDb: PersistentDatabase | null = null;
 
+import {
+  DEFAULT_DEPARTURE_CITIES,
+  extractDurationNumbersFromText,
+  getOrderedDestinations,
+  inferScheduleFromLegacyTrip,
+} from '../src/lib/tripScheduling.ts';
+
 function ensureSchemaDefaults(db: PersistentDatabase): boolean {
   let mutated = false;
   if (!Array.isArray(db.travelSections)) {
@@ -51,6 +58,13 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
     db.analytics = createDefaultAnalytics();
     mutated = true;
   }
+  if (db.settings && (!Array.isArray(db.settings.departureCities) || db.settings.departureCities.length === 0)) {
+    const existingTripCities = (db.trips || []).flatMap((t) => t.departureCities || []);
+    db.settings.departureCities = Array.from(
+      new Set([...DEFAULT_DEPARTURE_CITIES, ...existingTripCities].map((c) => c.trim()).filter(Boolean)),
+    );
+    mutated = true;
+  }
   if (Array.isArray(db.trips)) {
     db.trips.forEach((trip, index) => {
       if (trip.imageDisplayMode === undefined) {
@@ -65,6 +79,24 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
         const d = new Date();
         d.setDate(d.getDate() + (index + 1) * 7);
         trip.nextDepartureDate = d.toISOString().slice(0, 10);
+        mutated = true;
+      }
+      if (!Array.isArray(trip.destinationsList) || trip.destinationsList.length === 0) {
+        const hydratedStops = getOrderedDestinations(trip, db.destinations || []);
+        if (hydratedStops.length > 0) {
+          trip.destinationsList = hydratedStops;
+          mutated = true;
+        }
+      }
+      if (!trip.departureSchedule) {
+        trip.departureSchedule = inferScheduleFromLegacyTrip(trip);
+        mutated = true;
+      }
+      if (trip.durationDays === undefined) {
+        const parsedDur = extractDurationNumbersFromText(trip.durationFr, trip.durationAr);
+        trip.durationDays = parsedDur.days;
+        trip.durationNights = parsedDur.nights;
+        trip.durationAutoGenerate = true;
         mutated = true;
       }
     });

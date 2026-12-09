@@ -26,15 +26,28 @@ import {
   formatLegacyItineraryAsHtml,
   TRANSPORT_TYPE_OPTIONS,
 } from '../lib/tripContent';
+import {
+  computeNextDepartureDate,
+  extractDurationNumbersFromText,
+  generateDepartureFrequencyLabels,
+  generateDurationLabels,
+  getOrderedDestinations,
+  inferScheduleFromLegacyTrip,
+  syncTripDestinationFields,
+} from '../lib/tripScheduling';
 import type {
   AccommodationType,
+  BookingRequest,
   Destination,
   HomepageTravelSection,
   MediaAsset,
+  SiteSettings,
   TransportType,
   Trip,
   TripAccommodationDetails,
   TripCategory,
+  TripDepartureSchedule,
+  TripDestinationStop,
   TripGalleryImage,
   TripImageDisplayMode,
   TripTransportDetails,
@@ -42,6 +55,12 @@ import type {
 import { useAdminAuth } from './AdminAuthContext';
 import { MediaPickerModal } from './MediaPickerModal';
 import { EditableStringList, PhotoArrayManager } from './TripListHelpers';
+import {
+  DepartureCitiesSelector,
+  DepartureScheduleBuilder,
+  DurationAutoGenerator,
+  MultiDestinationBuilder,
+} from './TripSchedulingBuilder';
 
 interface AdminTripsTabProps {
   trips: Trip[];
@@ -49,6 +68,8 @@ interface AdminTripsTabProps {
   destinations: Destination[];
   media: MediaAsset[];
   travelSections?: HomepageTravelSection[];
+  settings?: SiteSettings;
+  bookings?: BookingRequest[];
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -96,30 +117,63 @@ function createBlankTrip(
   media: MediaAsset[],
 ): TripDraft {
   const defaultImg = media[0]?.publicUrl || '/src/assets/images/hero_imlil_agafay_1796692158384.jpg';
+  const defaultDest = destinations[0];
+  const initialStops: TripDestinationStop[] = defaultDest
+    ? [
+        {
+          id: 'stop-1',
+          slug: defaultDest.slug,
+          nameFr: defaultDest.nameFr,
+          nameAr: defaultDest.nameAr,
+          isPrimary: true,
+          sortOrder: 0,
+        },
+      ]
+    : [
+        {
+          id: 'stop-1',
+          nameFr: '',
+          nameAr: '',
+          isPrimary: true,
+          sortOrder: 0,
+        },
+      ];
+  const initialSchedule: TripDepartureSchedule = {
+    mode: 'recurring_weekly',
+    weekdays: ['fri'],
+  };
+  const initialFreq = generateDepartureFrequencyLabels(initialSchedule);
+  const initialDur = generateDurationLabels(3, 2)!;
+
   return {
     slug: `nouveau-sejour-${Date.now().toString().slice(-4)}`,
     categorySlug: categories[0]?.slug || 'nature-randonnee',
-    destinationSlug: destinations[0]?.slug || 'imlil-marrakech-agafay',
+    destinationSlug: defaultDest?.slug || 'imlil-marrakech-agafay',
+    destinationsList: initialStops,
     regionKey: 'atlas',
     status: 'draft',
     isFeatured: false,
     isPopular: false,
     isAvailable: true,
     imageDisplayMode: 'cover',
-    nextDepartureDate: '',
+    nextDepartureDate: computeNextDepartureDate(initialSchedule),
+    departureSchedule: initialSchedule,
     titleFr: '',
     titleAr: '',
-    locationLabelFr: '',
-    locationLabelAr: '',
+    locationLabelFr: defaultDest?.nameFr || '',
+    locationLabelAr: defaultDest?.nameAr || '',
     shortDescriptionFr: '',
     shortDescriptionAr: '',
     fullDescriptionFr: '',
     fullDescriptionAr: '',
-    durationFr: '3 jours / 2 nuits',
-    durationAr: '3 أيام / ليلتان',
-    departureFrequencyFr: 'Chaque vendredi',
-    departureFrequencyAr: 'كل يوم جمعة',
-    upcomingDates: ['Vendredi prochain'],
+    durationDays: 3,
+    durationNights: 2,
+    durationAutoGenerate: true,
+    durationFr: initialDur.durationFr,
+    durationAr: initialDur.durationAr,
+    departureFrequencyFr: initialFreq.departureFrequencyFr,
+    departureFrequencyAr: initialFreq.departureFrequencyAr,
+    upcomingDates: [],
     departureCities: ['Casablanca', 'Rabat'],
     meetingPointsFr: '',
     meetingPointsAr: '',
@@ -211,6 +265,8 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
   destinations,
   media,
   travelSections = [],
+  settings,
+  bookings = [],
   onRefresh,
   onNotify,
 }) => {
@@ -226,7 +282,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
   const [pendingDelete, setPendingDelete] = useState<Trip | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [pickerContext, setPickerContext] = useState<PickerContext | null>(null);
-  const [newCityInput, setNewCityInput] = useState('');
 
   const openEditor = (trip?: Trip) => {
     setErrorMsg(null);
@@ -288,6 +343,22 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
         benefitsAr: opt.benefitsAr || [],
       }));
 
+      // Hydrate structured multi-destinations, departure schedule, and duration numbers cleanly
+      if (!cloned.destinationsList || cloned.destinationsList.length === 0) {
+        cloned.destinationsList = getOrderedDestinations(trip, destinations);
+      }
+      if (!cloned.departureSchedule) {
+        cloned.departureSchedule = inferScheduleFromLegacyTrip(trip);
+      }
+      if (cloned.durationDays === undefined || cloned.durationDays === null) {
+        const parsedDur = extractDurationNumbersFromText(cloned.durationFr, cloned.durationAr);
+        cloned.durationDays = parsedDur.days;
+        cloned.durationNights = parsedDur.nights;
+      }
+      if (cloned.durationAutoGenerate === undefined) {
+        cloned.durationAutoGenerate = true;
+      }
+
       setEditingId(trip.id);
       setDraft(cloned);
       setAssignedSectionIds(
@@ -320,9 +391,49 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
         benefitsAr: (opt.benefitsAr || []).map((s) => s.trim()).filter(Boolean),
       }));
 
+      // Validate duration numbers if set
+      if (
+        typeof draft.durationDays === 'number' &&
+        typeof draft.durationNights === 'number' &&
+        draft.durationNights > draft.durationDays
+      ) {
+        setErrorMsg(
+          isAr
+            ? 'لا يمكن أن يتجاوز عدد الليالي عدد الأيام.'
+            : 'Le nombre de nuits ne peut pas dépasser le nombre de jours.',
+        );
+        setSaving(false);
+        return;
+      }
+
+      const syncedDestinations = syncTripDestinationFields(
+        draft.destinationsList || [],
+        draft.destinationSlug,
+        destinations,
+      );
+      if (syncedDestinations.destinationsList.length === 0) {
+        setErrorMsg(
+          isAr
+            ? 'يرجى إضافة وجهة واحدة على الأقل (بالفرنسية والعربية).'
+            : 'Veuillez ajouter au moins une destination (FR et AR).',
+        );
+        setSaving(false);
+        return;
+      }
+
+      const activeSchedule: TripDepartureSchedule =
+        draft.departureSchedule || inferScheduleFromLegacyTrip(draft);
+      const computedNextDate =
+        computeNextDepartureDate(activeSchedule) || draft.nextDepartureDate || '';
+
       const cleaned = {
         ...draft,
-        nextDepartureDate: draft.nextDepartureDate || '',
+        destinationSlug: syncedDestinations.destinationSlug,
+        destinationsList: syncedDestinations.destinationsList,
+        locationLabelFr: syncedDestinations.locationLabelFr || draft.locationLabelFr,
+        locationLabelAr: syncedDestinations.locationLabelAr || draft.locationLabelAr,
+        departureSchedule: activeSchedule,
+        nextDepartureDate: computedNextDate,
         departureCities:
           draft.departureCities.filter(Boolean).length > 0
             ? draft.departureCities.filter(Boolean)
@@ -598,12 +709,12 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
 
         {/* 1. General Trip Information */}
         <EditorSection
-          title={isAr ? '1. المعلومات العامة والنشر' : '1. Informations générales & publication'}
-          subtitle="Slug, catégorie, destination, titres, tarif de base et sections d’accueil"
+          title={isAr ? '1. المعلومات العامة، الوجهات والبرمجة' : '1. Informations générales, Destinations & Planification'}
+          subtitle="Slug, destinations multiples, durée FR/AR, planning des départs, tarifs et capacité"
           icon={<Info className="w-4 h-4" />}
           defaultOpen
         >
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Slug URL (/sejours/...) *
@@ -648,20 +759,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Destination</label>
-              <select
-                value={draft.destinationSlug}
-                onChange={(e) => setDraft({ ...draft, destinationSlug: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              >
-                {destinations.map((d) => (
-                  <option key={d.id} value={d.slug}>
-                    {isAr ? d.nameAr : d.nameFr}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Région</label>
               <select
                 value={draft.regionKey}
@@ -679,7 +776,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Affichage image carte
@@ -694,17 +791,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
                 <option value="cover">Photo paysage (remplir le cadre — cover)</option>
                 <option value="contain">Affiche promo (sans rognage — contain)</option>
               </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Prochaine date de départ
-              </label>
-              <input
-                type="date"
-                value={draft.nextDepartureDate || ''}
-                onChange={(e) => setDraft({ ...draft, nextDepartureDate: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums"
-              />
             </div>
             <div className="flex flex-wrap items-center gap-4 pt-4 text-xs">
               <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -733,6 +819,27 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
               </label>
             </div>
           </div>
+
+          {/* Ordered Multi-Destination Builder */}
+          <MultiDestinationBuilder
+            stops={draft.destinationsList || []}
+            catalogDestinations={destinations}
+            isAr={isAr}
+            onChange={(nextStops) => {
+              const synced = syncTripDestinationFields(
+                nextStops,
+                draft.destinationSlug,
+                destinations,
+              );
+              setDraft({
+                ...draft,
+                destinationsList: nextStops,
+                destinationSlug: synced.destinationSlug,
+                locationLabelFr: synced.locationLabelFr,
+                locationLabelAr: synced.locationLabelAr,
+              });
+            }}
+          />
 
           {travelSections.length > 0 && (
             <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
@@ -767,6 +874,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
             </div>
           )}
 
+          {/* Bilingual Titles & Short Descriptions */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2.5">
               <h4 className="text-xs font-bold text-[#2D73A5]">Français (FR)</h4>
@@ -776,14 +884,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
                 placeholder="Titre du séjour (FR) *"
                 value={draft.titleFr}
                 onChange={(e) => setDraft({ ...draft, titleFr: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Destination / étapes (FR) *"
-                value={draft.locationLabelFr}
-                onChange={(e) => setDraft({ ...draft, locationLabelFr: e.target.value })}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
               />
               <textarea
@@ -813,14 +913,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
                 onChange={(e) => setDraft({ ...draft, titleAr: e.target.value })}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
               />
-              <input
-                type="text"
-                required
-                placeholder="الوجهة والمحطات بالعربية *"
-                value={draft.locationLabelAr}
-                onChange={(e) => setDraft({ ...draft, locationLabelAr: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
               <textarea
                 rows={2}
                 required
@@ -839,7 +931,31 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+          {/* Duration Days/Nights Auto-Generator */}
+          <DurationAutoGenerator
+            durationDays={draft.durationDays}
+            durationNights={draft.durationNights}
+            durationAutoGenerate={draft.durationAutoGenerate !== false}
+            durationFr={draft.durationFr}
+            durationAr={draft.durationAr}
+            isAr={isAr}
+            onChange={(patch) => setDraft({ ...draft, ...patch })}
+          />
+
+          {/* Flexible 3-Mode Departure Scheduling + Per-Departure Capacity */}
+          <DepartureScheduleBuilder
+            tripId={editingId !== 'new' ? editingId : undefined}
+            schedule={draft.departureSchedule || inferScheduleFromLegacyTrip(draft)}
+            departureFrequencyFr={draft.departureFrequencyFr}
+            departureFrequencyAr={draft.departureFrequencyAr}
+            maxCapacity={draft.maxCapacity}
+            bookings={bookings}
+            isAr={isAr}
+            onChange={(patch) => setDraft({ ...draft, ...patch })}
+          />
+
+          {/* Pricing, Group Size & WhatsApp Slot */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Prix dès (MAD) *</label>
               <input
@@ -861,62 +977,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
                   setDraft({ ...draft, previousPrice: e.target.value ? Number(e.target.value) : null })
                 }
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Durée (FR) *</label>
-              <input
-                type="text"
-                required
-                value={draft.durationFr}
-                onChange={(e) => setDraft({ ...draft, durationFr: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">المدة (AR) *</label>
-              <input
-                type="text"
-                dir="rtl"
-                required
-                value={draft.durationAr}
-                onChange={(e) => setDraft({ ...draft, durationAr: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Fréquence (FR) *</label>
-              <input
-                type="text"
-                required
-                value={draft.departureFrequencyFr}
-                onChange={(e) => setDraft({ ...draft, departureFrequencyFr: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Capacité max *</label>
-              <input
-                type="number"
-                required
-                min={1}
-                value={draft.maxCapacity}
-                onChange={(e) => setDraft({ ...draft, maxCapacity: Number(e.target.value) || 1 })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">الإنطلاقات (AR) *</label>
-              <input
-                type="text"
-                dir="rtl"
-                required
-                value={draft.departureFrequencyAr}
-                onChange={(e) => setDraft({ ...draft, departureFrequencyAr: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
               />
             </div>
             <div>
@@ -1615,68 +1675,13 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
           icon={<Info className="w-4 h-4" />}
           defaultOpen={false}
         >
-          {/* Departure Cities Builder */}
-          <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-700">
-              Villes de départ disponibles *
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              {draft.departureCities.map((city, idx) => (
-                <span
-                  key={`${city}-${idx}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-800"
-                >
-                  <span>{city}</span>
-                  {draft.departureCities.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          departureCities: draft.departureCities.filter((_, i) => i !== idx),
-                        })
-                      }
-                      className="text-slate-400 hover:text-red-600 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </span>
-              ))}
-              <div className="inline-flex items-center gap-1.5">
-                <input
-                  type="text"
-                  placeholder="Ajouter une ville..."
-                  value={newCityInput}
-                  onChange={(e) => setNewCityInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const val = newCityInput.trim();
-                      if (val && !draft.departureCities.includes(val)) {
-                        setDraft({ ...draft, departureCities: [...draft.departureCities, val] });
-                      }
-                      setNewCityInput('');
-                    }
-                  }}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs w-36"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const val = newCityInput.trim();
-                    if (val && !draft.departureCities.includes(val)) {
-                      setDraft({ ...draft, departureCities: [...draft.departureCities, val] });
-                    }
-                    setNewCityInput('');
-                  }}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#2D73A5] cursor-pointer"
-                >
-                  + Ajouter
-                </button>
-              </div>
-            </div>
-          </div>
+          {/* Departure Cities Multi-Select + Custom City */}
+          <DepartureCitiesSelector
+            selectedCities={draft.departureCities}
+            globalCities={settings?.departureCities}
+            onChange={(nextCities) => setDraft({ ...draft, departureCities: nextCities })}
+            isAr={isAr}
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <textarea
@@ -1848,7 +1853,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
                       <div className="min-w-0">
                         <p className="font-bold text-slate-900 truncate max-w-sm">{trip.titleFr}</p>
                         <p className="text-[11px] text-slate-500">
-                          /sejours/{trip.slug} · {trip.durationFr}
+                          {trip.locationLabelFr} · {trip.durationFr} · {trip.departureFrequencyFr}
                         </p>
                       </div>
                     </div>

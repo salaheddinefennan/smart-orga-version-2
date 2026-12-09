@@ -6,7 +6,7 @@ import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAControls';
 
 export const Footer: React.FC = () => {
-  const { lang, t, data, buildWhatsappLink } = useSite();
+  const { lang, t, data, buildWhatsappLink, openPrivateQuoteModal } = useSite();
   const settings = data?.settings;
   const destinations = (data?.destinations || []).slice(0, 5);
 
@@ -52,9 +52,13 @@ export const Footer: React.FC = () => {
                 </Link>
               </li>
               <li>
-                <Link to="/devis-prive" className="hover:text-white transition-colors">
+                <button
+                  type="button"
+                  onClick={openPrivateQuoteModal}
+                  className="hover:text-white transition-colors cursor-pointer text-start"
+                >
                   {t.nav.privateQuote}
-                </Link>
+                </button>
               </li>
               <li>
                 <Link to="/a-propos" className="hover:text-white transition-colors">

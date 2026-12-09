@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -10,7 +10,15 @@ import {
   Send,
 } from 'lucide-react';
 import { useSite } from '../context/SiteContext';
+import {
+  formatIsoToDisplayDate,
+  getAvailableScheduledDepartureDates,
+  isValidPhoneNumber,
+  parseManualDateInput,
+} from '../lib/dateUtils';
+import { getDepartureSeatStats, getTodayCasablancaIso } from '../lib/tripScheduling';
 import type { EmailDeliveryStatus, Trip } from '../types/smartorga';
+import { DepartureDatePicker } from './DepartureDatePicker';
 
 interface BookingRequestFormProps {
   trip: Trip;
@@ -18,7 +26,6 @@ interface BookingRequestFormProps {
   onSelectPricingOption: (id: string) => void;
 }
 
-const PHONE_REGEX = /^[+]?[\d\s\-()]{8,22}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function createIdempotencyKey() {
@@ -30,21 +37,26 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
   selectedPricingOptionId,
   onSelectPricingOption,
 }) => {
-  const { lang, t, buildWhatsappLink } = useSite();
+  const { lang, isRtl, t, data, buildWhatsappLink } = useSite();
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [preferredDeparture, setPreferredDeparture] = useState(
-    trip.upcomingDates[0] || (lang === 'ar' ? trip.departureFrequencyAr : trip.departureFrequencyFr),
-  );
-  const [departureCity, setDepartureCity] = useState(trip.departureCities[0] || 'Casablanca');
+  const [preferredDeparture, setPreferredDeparture] = useState('');
+  const availableDepartureCities =
+    trip.departureCities.length > 0 ? trip.departureCities : ['Casablanca'];
+  const [departureCity, setDepartureCity] = useState(availableDepartureCities[0]);
   const [travelersCount, setTravelersCount] = useState(1);
   const [notes, setNotes] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [honeypot, setHoneypot] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState(createIdempotencyKey);
 
+  const [fieldErrors, setFieldErrors] = useState<{
+    phone?: string;
+    email?: string;
+    preferredDeparture?: string;
+  }>({});
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successResult, setSuccessResult] = useState<{
@@ -52,22 +64,57 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
     emailStatus: EmailDeliveryStatus;
   } | null>(null);
 
-  const maxAllowedTravelers = Math.max(1, Math.min(100, trip.maxCapacity || 45));
+  const tripOccupancy = data?.tripDepartureOccupancy?.[trip.id];
+  const parsedSelectedDate = parseManualDateInput(preferredDeparture, getTodayCasablancaIso());
+  const selectedIso = parsedSelectedDate.status === 'valid' ? parsedSelectedDate.iso : null;
+  const selectedSeatStats = useMemo(
+    () =>
+      trip.maxCapacity > 0 && selectedIso
+        ? getDepartureSeatStats(trip.maxCapacity, tripOccupancy, selectedIso)
+        : null,
+    [trip.maxCapacity, tripOccupancy, selectedIso],
+  );
 
+  const baseMaxTravelers = Math.max(1, Math.min(100, trip.maxCapacity || 45));
+  const maxAllowedTravelers =
+    selectedSeatStats && selectedSeatStats.remainingSeats > 0
+      ? Math.min(baseMaxTravelers, selectedSeatStats.remainingSeats)
+      : baseMaxTravelers;
+  const isTripAvailable = trip.isAvailable !== false;
+  const scheduledDepartureDates = useMemo(
+    () => getAvailableScheduledDepartureDates(trip),
+    [trip],
+  );
+
+  // Only reset trip-dependent selections when navigating to a different trip
   useEffect(() => {
-    setPreferredDeparture(
-      trip.upcomingDates[0] ||
-        (lang === 'ar' ? trip.departureFrequencyAr : trip.departureFrequencyFr),
-    );
+    setPreferredDeparture('');
     setDepartureCity(trip.departureCities[0] || 'Casablanca');
-  }, [
-    trip.id,
-    lang,
-    trip.upcomingDates,
-    trip.departureCities,
-    trip.departureFrequencyAr,
-    trip.departureFrequencyFr,
-  ]);
+    setFieldErrors({});
+    setErrorMsg(null);
+  }, [trip.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const validatePhoneField = (val: string): string | undefined => {
+    const trimmed = val.trim();
+    if (!trimmed) return t.bookingForm.phoneRequired;
+    if (!isValidPhoneNumber(trimmed)) return t.bookingForm.invalidPhone;
+    return undefined;
+  };
+
+  const validateEmailField = (val: string): string | undefined => {
+    const trimmed = val.trim();
+    if (!trimmed) return t.bookingForm.emailRequired;
+    if (!EMAIL_REGEX.test(trimmed)) return t.bookingForm.invalidEmail;
+    return undefined;
+  };
+
+  const validateDateField = (val: string): string | undefined => {
+    const res = parseManualDateInput(val);
+    if (res.status === 'empty') return t.bookingForm.dateRequired;
+    if (res.status === 'invalid') return t.bookingForm.invalidDate;
+    if (res.status === 'past') return t.bookingForm.pastDate;
+    return undefined;
+  };
 
   const activeOption =
     trip.pricingOptions.find((o) => o.id === selectedPricingOptionId) || trip.pricingOptions[0];
@@ -82,16 +129,46 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
     const trimmedPhone = phone.trim();
     const trimmedEmail = email.trim();
 
+    const phoneErr = validatePhoneField(trimmedPhone);
+    const emailErr = validateEmailField(trimmedEmail);
+    const dateErr = validateDateField(preferredDeparture);
+
+    setFieldErrors({
+      phone: phoneErr,
+      email: emailErr,
+      preferredDeparture: dateErr,
+    });
+
     if (trimmedName.length < 2) {
       setErrorMsg(t.bookingForm.invalidName);
       return;
     }
-    if (!PHONE_REGEX.test(trimmedPhone)) {
-      setErrorMsg(t.bookingForm.invalidPhone);
+    if (phoneErr) {
+      setErrorMsg(phoneErr);
       return;
     }
-    if (!EMAIL_REGEX.test(trimmedEmail)) {
-      setErrorMsg(t.bookingForm.invalidEmail);
+    if (emailErr) {
+      setErrorMsg(emailErr);
+      return;
+    }
+    if (dateErr) {
+      setErrorMsg(dateErr);
+      return;
+    }
+    if (selectedSeatStats?.isFull) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'عذراً، هذا الموعد مكتمل (0 مقاعد متبقية). يرجى اختيار تاريخ آخر.'
+          : 'Ce départ est complet (0 place restante). Veuillez choisir une autre date.',
+      );
+      return;
+    }
+    if (selectedSeatStats && travelersCount > selectedSeatStats.remainingSeats) {
+      setErrorMsg(
+        lang === 'ar'
+          ? `عدد المقاعد المتبقية لهذا التاريخ هو ${selectedSeatStats.remainingSeats} فقط.`
+          : `Il ne reste que ${selectedSeatStats.remainingSeats} place(s) disponible(s) pour cette date.`,
+      );
       return;
     }
     if (!privacyAccepted) {
@@ -103,6 +180,12 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
       return;
     }
 
+    const parsedDate = parseManualDateInput(preferredDeparture);
+    const formattedDeparture =
+      parsedDate.status === 'valid'
+        ? formatIsoToDisplayDate(parsedDate.iso, lang)
+        : preferredDeparture.trim();
+
     setSubmitting(true);
     try {
       const resp = await fetch('/api/bookings', {
@@ -113,7 +196,7 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
           fullName: trimmedName,
           phone: trimmedPhone,
           email: trimmedEmail,
-          preferredDeparture,
+          preferredDeparture: formattedDeparture,
           departureCity,
           travelersCount,
           pricingOptionId: activeOption?.id,
@@ -256,37 +339,80 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="bk-phone" className="block text-xs font-semibold text-slate-700 mb-1">
-            {t.bookingForm.phone} *
-          </label>
-          <input
-            id="bk-phone"
-            type="tel"
-            required
-            dir="ltr"
-            placeholder="+212 6..."
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#2D73A5] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label htmlFor="bk-email" className="block text-xs font-semibold text-slate-700 mb-1">
-            {t.bookingForm.email} *
-          </label>
-          <input
-            id="bk-email"
-            type="email"
-            required
-            dir="ltr"
-            placeholder="nom@exemple.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#2D73A5] focus:outline-none"
-          />
-        </div>
+      <div>
+        <label htmlFor="bk-phone" className="block text-xs font-semibold text-slate-700 mb-1">
+          {t.bookingForm.phone} *
+        </label>
+        <input
+          id="bk-phone"
+          type="tel"
+          required
+          dir="ltr"
+          placeholder="+212 6..."
+          value={phone}
+          onChange={(e) => {
+            const next = e.target.value;
+            setPhone(next);
+            if (fieldErrors.phone) {
+              setFieldErrors((prev) => ({ ...prev, phone: validatePhoneField(next) }));
+            }
+          }}
+          onBlur={() =>
+            setFieldErrors((prev) => ({ ...prev, phone: validatePhoneField(phone) }))
+          }
+          aria-invalid={Boolean(fieldErrors.phone)}
+          aria-describedby={fieldErrors.phone ? 'bk-phone-error' : undefined}
+          className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none transition-colors ${
+            isRtl ? 'text-right' : 'text-left'
+          } ${
+            fieldErrors.phone
+              ? 'border-red-400 focus:border-red-500'
+              : 'border-slate-200 focus:border-[#2D73A5]'
+          }`}
+        />
+        {fieldErrors.phone && (
+          <p id="bk-phone-error" className="mt-1 text-xs text-red-600">
+            {fieldErrors.phone}
+          </p>
+        )}
+      </div>
+
+      <div>
+        <label htmlFor="bk-email" className="block text-xs font-semibold text-slate-700 mb-1">
+          {t.bookingForm.email} *
+        </label>
+        <input
+          id="bk-email"
+          type="email"
+          required
+          dir="ltr"
+          placeholder="nom@exemple.com"
+          value={email}
+          onChange={(e) => {
+            const next = e.target.value;
+            setEmail(next);
+            if (fieldErrors.email) {
+              setFieldErrors((prev) => ({ ...prev, email: validateEmailField(next) }));
+            }
+          }}
+          onBlur={() =>
+            setFieldErrors((prev) => ({ ...prev, email: validateEmailField(email) }))
+          }
+          aria-invalid={Boolean(fieldErrors.email)}
+          aria-describedby={fieldErrors.email ? 'bk-email-error' : undefined}
+          className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none transition-colors ${
+            isRtl ? 'text-right' : 'text-left'
+          } ${
+            fieldErrors.email
+              ? 'border-red-400 focus:border-red-500'
+              : 'border-slate-200 focus:border-[#2D73A5]'
+          }`}
+        />
+        {fieldErrors.email && (
+          <p id="bk-email-error" className="mt-1 text-xs text-red-600">
+            {fieldErrors.email}
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -300,7 +426,7 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
             onChange={(e) => setDepartureCity(e.target.value)}
             className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#2D73A5] focus:outline-none"
           >
-            {trip.departureCities.map((city) => (
+            {availableDepartureCities.map((city) => (
               <option key={city} value={city}>
                 {city}
               </option>
@@ -352,14 +478,58 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
         <label htmlFor="bk-date" className="block text-xs font-semibold text-slate-700 mb-1">
           {t.bookingForm.preferredDeparture} *
         </label>
-        <input
+        <DepartureDatePicker
           id="bk-date"
-          type="text"
-          required
           value={preferredDeparture}
-          onChange={(e) => setPreferredDeparture(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#2D73A5] focus:outline-none"
+          onChange={(next) => {
+            setPreferredDeparture(next);
+            const parsedNext = parseManualDateInput(next);
+            if (parsedNext.status === 'valid') {
+              setFieldErrors((prev) => ({ ...prev, preferredDeparture: undefined }));
+            } else if (fieldErrors.preferredDeparture) {
+              setFieldErrors((prev) => ({
+                ...prev,
+                preferredDeparture: validateDateField(next),
+              }));
+            }
+          }}
+          onBlur={() =>
+            setFieldErrors((prev) => ({
+              ...prev,
+              preferredDeparture: validateDateField(preferredDeparture),
+            }))
+          }
+          error={fieldErrors.preferredDeparture}
+          scheduledDates={scheduledDepartureDates}
+          isTripAvailable={isTripAvailable}
+          departureSchedule={trip.departureSchedule}
+          maxCapacity={trip.maxCapacity}
+          departureOccupancy={tripOccupancy}
         />
+        {selectedSeatStats && (
+          <p
+            className={`mt-1.5 text-[11.5px] font-semibold flex items-center justify-between rounded-lg px-2.5 py-1.5 border tabular-nums ${
+              selectedSeatStats.isFull
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : selectedSeatStats.remainingSeats <= 5
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-emerald-50/70 text-[#0D8252] border-emerald-200/80'
+            }`}
+          >
+            <span>
+              {selectedSeatStats.isFull
+                ? lang === 'ar'
+                  ? 'هذا الموعد مكتمل بالكامل'
+                  : 'Départ complet pour cette date'
+                : lang === 'ar'
+                  ? 'المقاعد المتبقية لهذا الموعد:'
+                  : 'Places restantes pour cette date :'}
+            </span>
+            <span>
+              {selectedSeatStats.remainingSeats} / {selectedSeatStats.maxCapacity}
+            </span>
+          </p>
+        )}
       </div>
 
       <div>
@@ -407,7 +577,7 @@ export const BookingRequestForm: React.FC<BookingRequestFormProps> = ({
 
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || Boolean(selectedSeatStats?.isFull)}
         className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2D73A5] px-5 py-3 text-sm font-semibold text-white hover:bg-[#235D87] disabled:opacity-60 transition-colors cursor-pointer"
       >
         {submitting ? (

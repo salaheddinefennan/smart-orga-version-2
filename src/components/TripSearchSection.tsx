@@ -11,6 +11,10 @@ import {
 } from 'lucide-react';
 import { useSite } from '../context/SiteContext';
 import { extractDurationDays, sortTripsList } from '../lib/travelSections';
+import {
+  extractDurationNumbersFromText,
+  getScheduledDepartureOccurrences,
+} from '../lib/tripScheduling';
 import type { TravelSectionSortMode, Trip } from '../types/smartorga';
 import { TripCard } from './TripCard';
 
@@ -92,19 +96,48 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
         return false;
       }
       if (categorySlug && trip.categorySlug !== categorySlug) return false;
-      if (destinationSlug && trip.destinationSlug !== destinationSlug) return false;
+      if (destinationSlug) {
+        const matchesPrimary = trip.destinationSlug === destinationSlug;
+        const matchesStop = (trip.destinationsList || []).some((s) => s.slug === destinationSlug);
+        const matchedCatalog = destinations.find((d) => d.slug === destinationSlug);
+        const matchesText = matchedCatalog
+          ? [
+              trip.locationLabelFr,
+              trip.locationLabelAr,
+              ...(trip.destinationsList || []).flatMap((s) => [s.nameFr, s.nameAr]),
+            ]
+              .join(' ')
+              .toLowerCase()
+              .includes(matchedCatalog.nameFr.toLowerCase())
+          : false;
+        if (!matchesPrimary && !matchesStop && !matchesText) return false;
+      }
       if (trip.startingPrice < Math.max(0, minBudget)) return false;
       if (maxBudget !== null && trip.startingPrice > maxBudget) return false;
 
       if (durationFilter !== 'all') {
-        const days = extractDurationDays(trip.durationFr || trip.durationAr);
+        const days =
+          typeof trip.durationDays === 'number' && trip.durationDays >= 1
+            ? trip.durationDays
+            : extractDurationNumbersFromText(trip.durationFr, trip.durationAr).days ??
+              extractDurationDays(trip.durationFr || trip.durationAr);
         if (durationFilter === '1-2' && (days < 1 || days > 2)) return false;
         if (durationFilter === '3' && days !== 3) return false;
         if (durationFilter === '4+' && days < 4) return false;
       }
 
       if (departureDateFilter) {
-        if (!trip.nextDepartureDate || trip.nextDepartureDate < departureDateFilter) {
+        const hasScheduledOnOrAfter =
+          getScheduledDepartureOccurrences(trip, {
+            todayIso: departureDateFilter,
+            horizonDays: 365,
+            maxOccurrences: 1,
+            includeUnavailable: true,
+          }).length > 0;
+        const fallbackMatches = Boolean(
+          trip.nextDepartureDate && trip.nextDepartureDate >= departureDateFilter,
+        );
+        if (!hasScheduledOnOrAfter && !fallbackMatches) {
           return false;
         }
       }
@@ -115,6 +148,8 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
           trip.titleAr,
           trip.locationLabelFr,
           trip.locationLabelAr,
+          ...(trip.destinationsList || []).flatMap((s) => [s.nameFr, s.nameAr]),
+          ...trip.departureCities,
           trip.shortDescriptionFr,
           trip.shortDescriptionAr,
           ...trip.highlightsFr,
@@ -130,6 +165,7 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
     return sortTripsList(matched, sortMode);
   }, [
     trips,
+    destinations,
     keyword,
     regionFilter,
     categorySlug,

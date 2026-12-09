@@ -9,7 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  ExternalLink,
   Heart,
+  HelpCircle,
   Hotel,
   Instagram,
   Leaf,
@@ -27,6 +29,7 @@ import { TravelSectionCarousel } from '../components/TravelSectionCarousel';
 import { TripSearchSection } from '../components/TripSearchSection';
 import { useSite } from '../context/SiteContext';
 import { usePageSeo } from '../lib/seo';
+import { getValidInstagramUrl } from '../lib/validation';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   bus: Bus,
@@ -39,6 +42,69 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   leaf: Leaf,
 };
 
+interface FeatureAccentStyle {
+  iconBox: string;
+  dot: string;
+  cardHover: string;
+}
+
+const FEATURE_ACCENT_PALETTE: readonly FeatureAccentStyle[] = [
+  {
+    // Blue (#2684C7) — Transport Touristique Confort
+    iconBox: 'bg-[#2684C7]/10 text-[#2684C7] ring-1 ring-[#2684C7]/20',
+    dot: 'bg-[#2684C7]/65',
+    cardHover: 'hover:border-[#2684C7]/45',
+  },
+  {
+    // Orange (#F59E0B) — Hôtels & Bivouacs Contrôlés
+    iconBox: 'bg-[#F59E0B]/10 text-[#F59E0B] ring-1 ring-[#F59E0B]/25',
+    dot: 'bg-[#F59E0B]/70',
+    cardHover: 'hover:border-[#F59E0B]/50',
+  },
+  {
+    // Green (#10A875) — Ambiance de Groupe Conviviale
+    iconBox: 'bg-[#10A875]/10 text-[#10A875] ring-1 ring-[#10A875]/20',
+    dot: 'bg-[#10A875]/65',
+    cardHover: 'hover:border-[#10A875]/45',
+  },
+  {
+    // Violet (#7057F5) — Tarifs 100% Transparents
+    iconBox: 'bg-[#7057F5]/10 text-[#7057F5] ring-1 ring-[#7057F5]/20',
+    dot: 'bg-[#7057F5]/65',
+    cardHover: 'hover:border-[#7057F5]/45',
+  },
+  {
+    // Pink / Coral (#F04468) — Guides & Accompagnateurs Locaux
+    iconBox: 'bg-[#F04468]/10 text-[#F04468] ring-1 ring-[#F04468]/20',
+    dot: 'bg-[#F04468]/65',
+    cardHover: 'hover:border-[#F04468]/45',
+  },
+  {
+    // Turquoise (#0DADAA) — Support WhatsApp 7j/7
+    iconBox: 'bg-[#0DADAA]/10 text-[#0DADAA] ring-1 ring-[#0DADAA]/20',
+    dot: 'bg-[#0DADAA]/65',
+    cardHover: 'hover:border-[#0DADAA]/45',
+  },
+];
+
+const FEATURE_ACCENT_BY_ICON: Record<string, FeatureAccentStyle> = {
+  bus: FEATURE_ACCENT_PALETTE[0],
+  hotel: FEATURE_ACCENT_PALETTE[1],
+  users: FEATURE_ACCENT_PALETTE[2],
+  shield: FEATURE_ACCENT_PALETTE[3],
+  heart: FEATURE_ACCENT_PALETTE[4],
+  phone: FEATURE_ACCENT_PALETTE[5],
+  compass: FEATURE_ACCENT_PALETTE[0],
+  leaf: FEATURE_ACCENT_PALETTE[2],
+};
+
+function getFeatureAccent(iconKey: string, index: number): FeatureAccentStyle {
+  return (
+    FEATURE_ACCENT_BY_ICON[iconKey] ||
+    FEATURE_ACCENT_PALETTE[index % FEATURE_ACCENT_PALETTE.length]
+  );
+}
+
 function getInitials(name: string): string {
   return name
     .split(' ')
@@ -49,7 +115,17 @@ function getInitials(name: string): string {
 }
 
 export const HomePage: React.FC = () => {
-  const { lang, isRtl, t, data, loading, error, refreshSite } = useSite();
+  const {
+    lang,
+    isRtl,
+    t,
+    data,
+    loading,
+    error,
+    refreshSite,
+    buildWhatsappLink,
+    openPrivateQuoteModal,
+  } = useSite();
   const location = useLocation();
 
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
@@ -57,6 +133,19 @@ export const HomePage: React.FC = () => {
   const [openFaqId, setOpenFaqId] = useState<string | null>(null);
   const [reviewSlideIdx, setReviewSlideIdx] = useState(0);
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [activeGalleryTileId, setActiveGalleryTileId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeGalleryTileId) return;
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element && target.closest('[data-gallery-tile]'))) {
+        setActiveGalleryTileId(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [activeGalleryTileId]);
 
   // Review submission state
   const [revName, setRevName] = useState('');
@@ -759,15 +848,16 @@ export const HomePage: React.FC = () => {
                       : homepage.privateBanner.descriptionFr}
                   </p>
                 </div>
-                <Link
-                  to="/devis-prive"
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#119C63] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[#0D8252] transition-colors whitespace-nowrap shrink-0"
+                <button
+                  type="button"
+                  onClick={openPrivateQuoteModal}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#119C63] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[#0D8252] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
                   <span>
                     {lang === 'ar' ? homepage.privateBanner.ctaAr : homepage.privateBanner.ctaFr}
                   </span>
-                </Link>
+                </button>
               </div>
             </div>
           </section>
@@ -798,14 +888,21 @@ export const HomePage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {homepage.whyChooseUs.items.map((item) => {
+                {homepage.whyChooseUs.items.map((item, idx) => {
                   const Icon = ICON_MAP[item.icon] || Compass;
+                  const accent = getFeatureAccent(item.icon, idx);
                   return (
                     <div
                       key={item.id}
-                      className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-6 transition-colors hover:bg-white hover:border-slate-300"
+                      className={`group relative rounded-2xl border border-slate-200/80 bg-white p-6 transition-colors ${accent.cardHover}`}
                     >
-                      <div className="w-11 h-11 rounded-xl bg-[#2D73A5]/10 text-[#2D73A5] flex items-center justify-center mb-4">
+                      <span
+                        aria-hidden="true"
+                        className={`absolute top-6 end-6 w-2 h-2 rounded-full ${accent.dot}`}
+                      />
+                      <div
+                        className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 transition-transform group-hover:scale-105 ${accent.iconBox}`}
+                      >
                         <Icon className="w-5 h-5" aria-hidden="true" />
                       </div>
                       <h3 className="text-base font-bold text-slate-900 mb-2">
@@ -827,54 +924,77 @@ export const HomePage: React.FC = () => {
           <section
             key="team"
             id="equipe"
-            className="py-14 sm:py-16 bg-slate-50/70 border-t border-slate-200/70"
+            className="pt-14 pb-14 sm:pt-[78px] sm:pb-14 bg-white border-t border-slate-100"
           >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6">
-              <div className="text-center max-w-2xl mx-auto mb-12">
-                <p className="text-sm font-semibold text-[#2D73A5] mb-2">{t.team.eyebrow}</p>
+            <div className="max-w-[1020px] mx-auto px-4 sm:px-6">
+              <div className="text-center max-w-xl mx-auto mb-14">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3378A9] mb-2.5">
+                  {t.team.eyebrow}
+                </p>
                 <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
                   {t.team.title}
                 </h2>
-                <p className="mt-3 text-slate-600 leading-relaxed">{t.team.subtitle}</p>
+                <p className="mt-3 text-sm text-slate-500 leading-[21px]">
+                  {t.team.subtitle}
+                </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
-                {data.team.map((member) => (
-                  <article
-                    key={member.id}
-                    className="bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col items-center text-center"
-                  >
-                    <div className="w-20 h-20 rounded-full overflow-hidden bg-gradient-to-br from-[#2D73A5] to-[#119C63] text-white flex items-center justify-center font-bold text-lg mb-4 shrink-0">
-                      {member.photoUrl ? (
-                        <SmartImage
-                          src={member.photoUrl}
-                          alt={member.fullName}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span>{getInitials(member.fullName)}</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 lg:gap-[26px] items-stretch">
+                {data.team.map((member) => {
+                  const instagramHref = getValidInstagramUrl(member.instagramUrl);
+                  const cardClassName =
+                    'group relative bg-white rounded-[14px] border border-[#E5EBF2] px-6 lg:px-[28px] pt-[22px] pb-7 flex flex-col items-center text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[#C8DAEC] transition-colors';
+
+                  const cardInner = (
+                    <>
+                      {instagramHref && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-3.5 right-3.5 inline-flex items-center justify-center w-6 h-6 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] text-[#E95999] group-hover:border-pink-200 group-hover:bg-pink-50/70 transition-colors"
+                        >
+                          <Instagram className="w-3 h-3" aria-hidden="true" />
+                        </span>
                       )}
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900">{member.fullName}</h3>
-                    <p className="text-xs font-semibold text-[#2D73A5] mt-1">
-                      {lang === 'ar' ? member.roleAr : member.roleFr}
-                    </p>
-                    <p className="mt-3 text-xs text-slate-600 leading-relaxed flex-1">
-                      {lang === 'ar' ? member.bioAr : member.bioFr}
-                    </p>
-                    {member.instagramUrl && (
-                      <a
-                        href={member.instagramUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Instagram ${member.fullName}`}
-                        className="mt-4 inline-flex items-center justify-center w-9 h-9 rounded-full border border-slate-200 text-slate-500 hover:text-pink-600 hover:border-pink-200 transition-colors"
-                      >
-                        <Instagram className="w-4 h-4" />
-                      </a>
-                    )}
-                  </article>
-                ))}
+                      <div className="w-[110px] h-[110px] rounded-full overflow-hidden border-[3px] border-[#F1F5F9] bg-[#F8FAFC] text-[#2D73A5] flex items-center justify-center font-bold text-lg mb-4 shrink-0">
+                        {member.photoUrl ? (
+                          <SmartImage
+                            src={member.photoUrl}
+                            alt={member.fullName}
+                            className="w-full h-full object-cover object-center"
+                          />
+                        ) : (
+                          <span>{getInitials(member.fullName)}</span>
+                        )}
+                      </div>
+                      <h3 className="text-base font-bold text-slate-900 leading-[1.45]">
+                        {member.fullName}
+                      </h3>
+                      <p className="text-xs font-semibold text-[#3D6CA6] mt-1.5 leading-4">
+                        {lang === 'ar' ? member.roleAr : member.roleFr}
+                      </p>
+                      <p className="mt-3.5 text-xs text-slate-600 leading-[18px]">
+                        {lang === 'ar' ? member.bioAr : member.bioFr}
+                      </p>
+                    </>
+                  );
+
+                  return instagramHref ? (
+                    <a
+                      key={member.id}
+                      href={instagramHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${member.fullName} — Instagram`}
+                      className={`${cardClassName} cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2`}
+                    >
+                      {cardInner}
+                    </a>
+                  ) : (
+                    <article key={member.id} className={cardClassName}>
+                      {cardInner}
+                    </article>
+                  );
+                })}
               </div>
             </div>
           </section>
@@ -882,23 +1002,30 @@ export const HomePage: React.FC = () => {
 
       case 'pillars':
         return (
-          <section key="pillars" className="py-14 sm:py-16 bg-white border-t border-slate-100">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6">
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 text-center mb-10">
+          <section key="pillars" className="py-12 sm:py-14 bg-white border-t border-slate-100">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 text-center mb-8">
                 {lang === 'ar' ? homepage.pillars.titleAr : homepage.pillars.titleFr}
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                {homepage.pillars.items.map((pillar) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {homepage.pillars.items.map((pillar, idx) => {
                   const Icon = ICON_MAP[pillar.icon] || Compass;
+                  const accent = getFeatureAccent(pillar.icon, idx);
                   return (
                     <div
                       key={pillar.id}
-                      className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-6"
+                      className={`group relative rounded-2xl border border-slate-200/80 bg-white p-5 transition-colors ${accent.cardHover}`}
                     >
-                      <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#119C63] flex items-center justify-center mb-4">
+                      <span
+                        aria-hidden="true"
+                        className={`absolute top-5 end-5 w-2 h-2 rounded-full ${accent.dot}`}
+                      />
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 transition-transform group-hover:scale-105 ${accent.iconBox}`}
+                      >
                         <Icon className="w-5 h-5" aria-hidden="true" />
                       </div>
-                      <h3 className="text-base font-bold text-slate-900 mb-2">
+                      <h3 className="text-base font-bold text-slate-900 mb-1.5">
                         {lang === 'ar' ? pillar.titleAr : pillar.titleFr}
                       </h3>
                       <p className="text-sm text-slate-600 leading-relaxed">
@@ -1042,51 +1169,166 @@ export const HomePage: React.FC = () => {
         );
       }
 
-      case 'instagram_gallery':
+      case 'instagram_gallery': {
         if (data.gallery.length === 0) return null;
+        const instagramProfileUrl = getValidInstagramUrl(settings?.instagramUrl);
         return (
-          <section key="instagram_gallery" className="py-14 sm:py-16 bg-white border-t border-slate-100">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6">
-              <div className="text-center max-w-2xl mx-auto mb-10">
-                <p className="text-sm font-semibold text-[#2D73A5] mb-2">{t.gallery.eyebrow}</p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+          <section key="instagram_gallery" className="py-16 sm:py-[72px] bg-white border-t border-slate-100">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6">
+              <div className="text-center max-w-2xl mx-auto mb-9">
+                <div className="mb-2.5 flex justify-center">
+                  {instagramProfileUrl ? (
+                    <a
+                      href={instagramProfileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-[#2D73A5] hover:opacity-85 transition-opacity"
+                    >
+                      <Instagram className="w-3.5 h-3.5 text-[#E95999] shrink-0" aria-hidden="true" />
+                      <span>{t.gallery.eyebrow}</span>
+                      <ExternalLink className="w-3 h-3 text-[#2D73A5]/65 shrink-0" aria-hidden="true" />
+                    </a>
+                  ) : (
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-[#2D73A5]">
+                      <Instagram className="w-3.5 h-3.5 text-[#E95999] shrink-0" aria-hidden="true" />
+                      <span>{t.gallery.eyebrow}</span>
+                    </p>
+                  )}
+                </div>
+                <h2 className="text-3xl sm:text-[34px] font-extrabold text-slate-900 tracking-tight leading-tight">
                   {t.gallery.title}
                 </h2>
-                <p className="mt-2.5 text-slate-600">{t.gallery.subtitle}</p>
+                <p className="mt-2.5 text-sm text-slate-500">{t.gallery.subtitle}</p>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
-                {data.gallery.map((item) => (
-                  <a
-                    key={item.id}
-                    href={item.instagramLink || settings?.instagramUrl || '#'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group relative aspect-square rounded-xl overflow-hidden bg-slate-100 border border-slate-200/70"
-                  >
-                    <SmartImage
-                      src={item.thumbnailUrl || item.imageUrl}
-                      alt={lang === 'ar' ? item.captionAr : item.captionFr}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-3">
-                      <p className="text-xs font-medium text-white line-clamp-2">
-                        {lang === 'ar' ? item.captionAr : item.captionFr}
-                      </p>
+              <div className="flex overflow-x-auto snap-x snap-mandatory gap-3.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:grid lg:grid-cols-6 lg:gap-3.5 lg:overflow-visible lg:pb-0">
+                {data.gallery.map((item) => {
+                  const tileHref = getValidInstagramUrl(item.instagramLink) || instagramProfileUrl;
+                  const caption = lang === 'ar' ? item.captionAr : item.captionFr;
+                  const trimmedCaption = caption.trim();
+                  const hasLikes =
+                    typeof item.likesCount === 'number' && Number.isFinite(item.likesCount);
+                  const hasComments =
+                    typeof item.commentsCount === 'number' && Number.isFinite(item.commentsCount);
+                  const hasStats = hasLikes || hasComments;
+                  const showHoverOverlay = Boolean(trimmedCaption || hasStats);
+                  const isTileActive = activeGalleryTileId === item.id;
+
+                  const tileBody = (
+                    <>
+                      <SmartImage
+                        src={item.thumbnailUrl || item.imageUrl}
+                        alt={caption}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-[6px] right-[6px] z-10 w-6 h-6 rounded-full bg-slate-900/60 backdrop-blur-[1px] text-white flex items-center justify-center"
+                      >
+                        <Instagram className="w-3 h-3" />
+                      </span>
+                      {showHoverOverlay && (
+                        <div
+                          className={`pointer-events-none absolute inset-0 z-[8] bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent transition-opacity duration-200 flex flex-col justify-end px-2.5 pb-2 pt-6 ${
+                            isTileActive
+                              ? 'opacity-100'
+                              : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                          }`}
+                        >
+                          {trimmedCaption && (
+                            <p
+                              className={`text-[11px] leading-snug font-medium text-white line-clamp-2 ${
+                                hasStats ? 'mb-1.5' : ''
+                              }`}
+                            >
+                              {trimmedCaption}
+                            </p>
+                          )}
+                          {hasStats && (
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-white leading-none tabular-nums">
+                              {hasLikes && (
+                                <span className="inline-flex items-center gap-1 drop-shadow-sm">
+                                  <Heart
+                                    className="w-3 h-3 text-white fill-white shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{item.likesCount}</span>
+                                </span>
+                              )}
+                              {hasComments && (
+                                <span className="inline-flex items-center gap-1 ms-auto drop-shadow-sm">
+                                  <MessageCircle
+                                    className="w-3 h-3 text-white fill-white shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{item.commentsCount}</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
+
+                  const tileClasses =
+                    'group relative shrink-0 w-[160px] sm:w-[172px] lg:w-auto aspect-square snap-start rounded-[10px] overflow-hidden bg-slate-100 block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2';
+
+                  const interactionHandlers = {
+                    'data-gallery-tile': item.id,
+                    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+                      if (e.pointerType !== 'mouse') {
+                        setActiveGalleryTileId(item.id);
+                      }
+                    },
+                    onMouseEnter: () => {
+                      if (activeGalleryTileId && activeGalleryTileId !== item.id) {
+                        setActiveGalleryTileId(null);
+                      }
+                    },
+                    onMouseLeave: () => {
+                      if (activeGalleryTileId === item.id) {
+                        setActiveGalleryTileId(null);
+                      }
+                    },
+                    onBlur: (e: React.FocusEvent<HTMLElement>) => {
+                      if (
+                        !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                        activeGalleryTileId === item.id
+                      ) {
+                        setActiveGalleryTileId(null);
+                      }
+                    },
+                  };
+
+                  return tileHref ? (
+                    <a
+                      key={item.id}
+                      href={tileHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={tileClasses}
+                      {...interactionHandlers}
+                    >
+                      {tileBody}
+                    </a>
+                  ) : (
+                    <div key={item.id} className={tileClasses} {...interactionHandlers}>
+                      {tileBody}
                     </div>
-                  </a>
-                ))}
+                  );
+                })}
               </div>
 
-              {settings?.instagramUrl && (
-                <div className="mt-8 text-center">
+              {instagramProfileUrl && (
+                <div className="mt-9 sm:mt-10 text-center">
                   <a
-                    href={settings.instagramUrl}
+                    href={instagramProfileUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-800 transition-colors"
+                    className="inline-flex items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-[#9810FA] via-[#E60076] to-[#FC8F00] px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-pink-500/25 hover:brightness-105 active:scale-[0.99] transition-all"
                   >
-                    <Instagram className="w-4 h-4" aria-hidden="true" />
+                    <Instagram className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{t.gallery.followCta}</span>
                   </a>
                 </div>
@@ -1094,6 +1336,7 @@ export const HomePage: React.FC = () => {
             </div>
           </section>
         );
+      }
 
       case 'faq':
         if (data.faqs.length === 0) return null;
@@ -1101,15 +1344,20 @@ export const HomePage: React.FC = () => {
           <section
             key="faq"
             id="faq"
-            className="py-14 sm:py-16 bg-slate-50/70 border-t border-slate-200/70"
+            className="py-14 sm:py-[68px] bg-white border-t border-b border-slate-100"
           >
-            <div className="max-w-3xl mx-auto px-4 sm:px-6">
-              <div className="text-center mb-10">
-                <p className="text-sm font-semibold text-[#2D73A5] mb-2">{t.faq.eyebrow}</p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+            <div className="max-w-[716px] mx-auto px-4 sm:px-6">
+              <div className="text-center mb-9 sm:mb-10">
+                <p className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#2D73A5] mb-2.5">
+                  <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.faq.eyebrow}</span>
+                </p>
+                <h2 className="text-[26px] sm:text-[28px] font-extrabold text-slate-900 tracking-tight leading-tight">
                   {t.faq.title}
                 </h2>
-                <p className="mt-2.5 text-slate-600">{t.faq.subtitle}</p>
+                <p className="mt-2.5 text-xs sm:text-[13px] text-slate-500 leading-relaxed max-w-lg mx-auto">
+                  {t.faq.subtitle}
+                </p>
               </div>
 
               <div className="space-y-3">
@@ -1118,36 +1366,55 @@ export const HomePage: React.FC = () => {
                   return (
                     <div
                       key={faq.id}
-                      className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden"
+                      className="bg-white rounded-[10px] border border-[#E2ECF4] overflow-hidden"
                     >
                       <button
                         type="button"
                         onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
                         aria-expanded={isOpen}
-                        className="w-full flex items-center justify-between gap-4 p-5 text-start cursor-pointer"
+                        className="w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-3 text-start cursor-pointer hover:bg-slate-50/40 transition-colors"
                       >
-                        <div className="flex items-center gap-3.5">
-                          <span className="w-7 h-7 rounded-lg bg-[#2D73A5]/10 text-[#2D73A5] text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-[22px] h-[22px] rounded-full bg-[#EBF4FA] text-[#2D73A5] text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                             {idx + 1}
                           </span>
-                          <span className="font-bold text-slate-900 text-sm sm:text-base">
+                          <span className="font-bold text-slate-900 text-[13px] sm:text-[13.5px] leading-snug">
                             {lang === 'ar' ? faq.questionAr : faq.questionFr}
                           </span>
                         </div>
                         <ChevronDown
-                          className={`w-5 h-5 text-slate-400 shrink-0 transition-transform ${
+                          className={`w-4 h-4 text-[#2D73A5]/65 shrink-0 transition-transform duration-200 ${
                             isOpen ? 'rotate-180 text-[#2D73A5]' : ''
                           }`}
+                          aria-hidden="true"
                         />
                       </button>
                       {isOpen && (
-                        <div className="px-5 pb-5 ps-16 text-sm text-slate-600 leading-relaxed">
+                        <div className="border-t border-[#F1F5F9] px-4 sm:px-5 py-3.5 text-xs sm:text-[13px] text-slate-600 leading-relaxed">
                           {lang === 'ar' ? faq.answerAr : faq.answerFr}
                         </div>
                       )}
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="mt-8 rounded-xl bg-[#EFF5FD] border border-[#E0EEF7] px-5 py-4 sm:px-6 sm:py-[18px] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <p className="text-[13.5px] sm:text-sm font-bold text-slate-900">
+                    {t.faq.contactTitle}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600">{t.faq.contactSubtitle}</p>
+                </div>
+                <a
+                  href={buildWhatsappLink()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#009966] hover:bg-[#008256] px-4 py-2 text-xs font-semibold text-white transition-colors shrink-0"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 fill-white text-white shrink-0" aria-hidden="true" />
+                  <span>{t.faq.contactCta}</span>
+                </a>
               </div>
             </div>
           </section>

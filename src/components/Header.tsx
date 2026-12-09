@@ -6,7 +6,7 @@ import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAControls';
 
 export const Header: React.FC = () => {
-  const { lang, setLang, t, data, buildWhatsappLink } = useSite();
+  const { lang, setLang, t, data, buildWhatsappLink, openPrivateQuoteModal } = useSite();
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -116,6 +116,18 @@ export const Header: React.FC = () => {
                 </button>
               );
             }
+            if (item.href === '/devis-prive') {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={openPrivateQuoteModal}
+                  className="hover:text-[#2D73A5] transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer"
+                >
+                  {label}
+                </button>
+              );
+            }
             return (
               <Link
                 key={item.id}
@@ -187,6 +199,21 @@ export const Header: React.FC = () => {
                   type="button"
                   onClick={() => handleAnchorNav(item.href)}
                   className="w-full text-start rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  {label}
+                </button>
+              );
+            }
+            if (item.href === '/devis-prive') {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    openPrivateQuoteModal();
+                  }}
+                  className="w-full text-start rounded-lg px-3 py-3 text-base font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                 >
                   {label}
                 </button>

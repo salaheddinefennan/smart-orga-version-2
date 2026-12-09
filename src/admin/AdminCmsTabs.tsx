@@ -1,5 +1,23 @@
-import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Plus, Save, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  Instagram,
+  Loader2,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { SmartImage } from '../components/SmartImage';
+import { optimizeImageForUpload } from '../lib/imageOptimizer';
+import { DEFAULT_DEPARTURE_CITIES } from '../lib/tripScheduling';
+import { getValidInstagramUrl, isSafeHttpOrRelativeUrl } from '../lib/validation';
 import type {
   ActivityLog,
   Destination,
@@ -7,12 +25,14 @@ import type {
   GalleryItem,
   HomepageConfig,
   LegalPage,
+  MediaAsset,
   SiteSettings,
   TeamMember,
   Testimonial,
   TripCategory,
 } from '../types/smartorga';
 import { useAdminAuth } from './AdminAuthContext';
+import { MediaPickerModal } from './MediaPickerModal';
 
 interface SaveableProps {
   onRefresh: () => Promise<void>;
@@ -401,167 +421,531 @@ export const AdminCategoriesTab: React.FC<
 };
 
 /* ============================ 3. TEAM TAB ============================= */
-export const AdminTeamTab: React.FC<SaveableProps & { team: TeamMember[] }> = ({
-  team,
-  onRefresh,
-  onNotify,
-}) => {
+export const AdminTeamTab: React.FC<
+  SaveableProps & { team: TeamMember[]; media: MediaAsset[] }
+> = ({ team, media, onRefresh, onNotify }) => {
   const { adminFetch } = useAdminAuth();
-  const [members, setMembers] = useState<TeamMember[]>(team);
+  const [members, setMembers] = useState<TeamMember[]>(() =>
+    [...team].sort((a, b) => a.sortOrder - b.sortOrder),
+  );
   const [saving, setSaving] = useState(false);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [pickerMemberId, setPickerMemberId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMembers([...team].sort((a, b) => a.sortOrder - b.sortOrder));
+  }, [team]);
+
+  const reindex = (list: TeamMember[]): TeamMember[] =>
+    list.map((item, i) => ({ ...item, sortOrder: i + 1 }));
+
+  const updateMember = (id: string, patch: Partial<TeamMember>) => {
+    setMembers((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  };
+
+  const moveMember = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= members.length) return;
+    const next = [...members];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setMembers(reindex(next));
+  };
+
+  const changeOrderNumber = (idx: number, desiredOrder: number) => {
+    if (!Number.isFinite(desiredOrder)) return;
+    const clampedIndex = Math.max(0, Math.min(members.length - 1, Math.round(desiredOrder) - 1));
+    if (clampedIndex === idx) return;
+    const next = [...members];
+    const [moved] = next.splice(idx, 1);
+    next.splice(clampedIndex, 0, moved);
+    setMembers(reindex(next));
+  };
+
+  const handleDirectPhotoUpload = async (
+    member: TeamMember,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingId(member.id);
+    setErrorMsg(null);
+    try {
+      const optimized = await optimizeImageForUpload(file, { maxWidth: 800, quality: 0.86 });
+      const resp = await adminFetch('/api/admin/media', {
+        method: 'POST',
+        body: JSON.stringify({
+          fileName: optimized.fileName,
+          folder: 'team',
+          mimeType: optimized.mimeType,
+          base64Data: optimized.base64Data,
+          thumbBase64Data: optimized.thumbBase64Data,
+          altFr: member.fullName || file.name.replace(/\.[^.]+$/, ''),
+          altAr: member.fullName || '',
+          width: optimized.width,
+          height: optimized.height,
+          sha256Hash: optimized.sha256Hash,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) {
+        throw new Error(json.error || 'Échec du téléversement de la photo.');
+      }
+      updateMember(member.id, { photoUrl: json.asset.publicUrl });
+      onNotify('Photo de profil téléversée. Pensez à enregistrer l’équipe.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors du téléversement.');
+    } finally {
+      setUploadingId(null);
+    }
+  };
 
   const save = async () => {
+    setErrorMsg(null);
+    const ordered = reindex(members);
+    for (const member of ordered) {
+      if (!member.fullName.trim()) {
+        setErrorMsg('Chaque membre doit avoir un nom complet.');
+        return;
+      }
+      if (member.photoUrl.trim() && !isSafeHttpOrRelativeUrl(member.photoUrl.trim())) {
+        setErrorMsg(`URL de photo invalide pour « ${member.fullName} ».`);
+        return;
+      }
+      if (member.instagramUrl.trim() && !getValidInstagramUrl(member.instagramUrl)) {
+        setErrorMsg(
+          `Lien Instagram invalide pour « ${member.fullName} » (ex : https://www.instagram.com/compte/).`,
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     try {
+      const normalized = ordered.map((member) => ({
+        ...member,
+        fullName: member.fullName.trim(),
+        roleFr: member.roleFr.trim(),
+        roleAr: member.roleAr.trim(),
+        bioFr: member.bioFr.trim(),
+        bioAr: member.bioAr.trim(),
+        photoUrl: member.photoUrl.trim(),
+        instagramUrl: member.instagramUrl.trim()
+          ? getValidInstagramUrl(member.instagramUrl) || ''
+          : '',
+      }));
       const resp = await adminFetch('/api/admin/team', {
         method: 'PUT',
-        body: JSON.stringify({ team: members }),
+        body: JSON.stringify({ team: normalized }),
       });
-      if (resp.ok) {
-        await onRefresh();
-        onNotify('Équipe mise à jour.');
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setErrorMsg(json.error || 'Impossible d’enregistrer l’équipe.');
+        return;
       }
+      await onRefresh();
+      onNotify('Équipe mise à jour.');
     } finally {
       setSaving(false);
     }
   };
 
+  const getInitials = (name: string) =>
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('');
+
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <p className="text-xs text-slate-500">Gérez les membres affichés dans la section « L’Équipe Smart Orga ».</p>
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <p className="text-xs text-slate-600 font-medium">
+            Gérez les membres affichés dans la section « L’Équipe Smart Orga » (Instagram uniquement).
+          </p>
+          <p className="text-[11px] text-slate-400">
+            {members.filter((m) => m.isPublished).length} actif(s) •{' '}
+            {members.filter((m) => !m.isPublished).length} masqué(s)
+          </p>
+        </div>
         <button
           type="button"
           onClick={() =>
-            setMembers([
-              ...members,
-              {
-                id: `team-${Date.now()}`,
-                fullName: 'Nouveau membre',
-                roleFr: 'Accompagnateur',
-                roleAr: 'مرافق رحلات',
-                bioFr: '',
-                bioAr: '',
-                photoUrl: '',
-                instagramUrl: '',
-                isPublished: true,
-                sortOrder: members.length + 1,
-              },
-            ])
+            setMembers((prev) =>
+              reindex([
+                ...prev,
+                {
+                  id: `team-${Date.now()}`,
+                  fullName: 'Nouveau membre',
+                  roleFr: 'Accompagnateur',
+                  roleAr: 'مرافق رحلات',
+                  bioFr: '',
+                  bioAr: '',
+                  photoUrl: '',
+                  instagramUrl: '',
+                  isPublished: true,
+                  sortOrder: prev.length + 1,
+                },
+              ]),
+            )
           }
-          className="inline-flex items-center gap-1 rounded-lg bg-[#2D73A5] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2D73A5] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#235D87] cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" /> Ajouter un membre
         </button>
       </div>
 
-      {members.map((m, idx) => (
-        <div key={m.id} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <input
-              type="text"
-              value={m.fullName}
-              onChange={(e) => {
-                const next = [...members];
-                next[idx] = { ...m, fullName: e.target.value };
-                setMembers(next);
-              }}
-              placeholder="Nom complet"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold"
-            />
-            <input
-              type="text"
-              value={m.roleFr}
-              onChange={(e) => {
-                const next = [...members];
-                next[idx] = { ...m, roleFr: e.target.value };
-                setMembers(next);
-              }}
-              placeholder="Poste FR"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-            <input
-              type="text"
-              dir="rtl"
-              value={m.roleAr}
-              onChange={(e) => {
-                const next = [...members];
-                next[idx] = { ...m, roleAr: e.target.value };
-                setMembers(next);
-              }}
-              placeholder="المنصب بالعربية"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <textarea
-              rows={2}
-              value={m.bioFr}
-              onChange={(e) => {
-                const next = [...members];
-                next[idx] = { ...m, bioFr: e.target.value };
-                setMembers(next);
-              }}
-              placeholder="Biographie FR"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-            <textarea
-              rows={2}
-              dir="rtl"
-              value={m.bioAr}
-              onChange={(e) => {
-                const next = [...members];
-                next[idx] = { ...m, bioAr: e.target.value };
-                setMembers(next);
-              }}
-              placeholder="نبذة بالعربية"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <input
-              type="text"
-              value={m.photoUrl}
-              onChange={(e) => {
-                const next = [...members];
-                next[idx] = { ...m, photoUrl: e.target.value };
-                setMembers(next);
-              }}
-              placeholder="URL photo (optionnel)"
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs flex-1 min-w-[200px]"
-            />
-            <input
-              type="text"
-              value={m.instagramUrl}
-              onChange={(e) => {
-                const next = [...members];
-                next[idx] = { ...m, instagramUrl: e.target.value };
-                setMembers(next);
-              }}
-              placeholder="Lien Instagram"
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs flex-1 min-w-[200px]"
-            />
-            <button
-              type="button"
-              onClick={() => setMembers(members.filter((_, i) => i !== idx))}
-              className="text-xs font-semibold text-red-600 px-2 cursor-pointer"
-            >
-              Supprimer
-            </button>
-          </div>
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700 flex items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-red-500 hover:text-red-700 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-      ))}
+      )}
+
+      {members.map((m, idx) => {
+        const trimmedIg = m.instagramUrl.trim();
+        const validIg = trimmedIg ? getValidInstagramUrl(trimmedIg) : null;
+        const igInvalid = Boolean(trimmedIg && !validIg);
+
+        return (
+          <div
+            key={m.id}
+            className={`rounded-xl border p-4 space-y-4 transition-colors ${
+              m.isPublished
+                ? 'bg-white border-slate-200'
+                : 'bg-slate-50/90 border-slate-200/80 opacity-85'
+            }`}
+          >
+            {/* Header controls: Photo preview, status, reorder, hide/restore, delete */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-[#F1F5F9] bg-[#F8FAFC] text-[#2D73A5] flex items-center justify-center font-bold text-sm shrink-0">
+                  {m.photoUrl ? (
+                    <SmartImage
+                      src={m.photoUrl}
+                      alt={m.fullName || 'Membre'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{getInitials(m.fullName || 'SO')}</span>
+                  )}
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-slate-900">
+                      {m.fullName || 'Sans nom'}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                        m.isPublished
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                      }`}
+                    >
+                      {m.isPublished ? 'Actif sur le site' : 'Profil désactivé (masqué)'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {m.roleFr || 'Poste non renseigné'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="inline-flex items-center gap-1 text-[11px] text-slate-500 me-1">
+                  <span>Ordre</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, members.length)}
+                    value={idx + 1}
+                    onChange={(e) => changeOrderNumber(idx, Number(e.target.value))}
+                    className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-center text-slate-700"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => moveMember(idx, -1)}
+                  title="Monter"
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === members.length - 1}
+                  onClick={() => moveMember(idx, 1)}
+                  title="Descendre"
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateMember(m.id, { isPublished: !m.isPublished })}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                    m.isPublished
+                      ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  }`}
+                >
+                  {m.isPublished ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>Désactiver</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Restaurer</span>
+                    </>
+                  )}
+                </button>
+                {confirmDeleteId === m.id ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMembers((prev) => reindex(prev.filter((item) => item.id !== m.id)));
+                        setConfirmDeleteId(null);
+                      }}
+                      className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                    >
+                      Confirmer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(m.id)}
+                    title="Supprimer ce membre"
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Supprimer</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Name & Role */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Nom complet *
+                </label>
+                <input
+                  type="text"
+                  value={m.fullName}
+                  onChange={(e) => updateMember(m.id, { fullName: e.target.value })}
+                  placeholder="Nom complet"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Poste (FR)
+                </label>
+                <input
+                  type="text"
+                  value={m.roleFr}
+                  onChange={(e) => updateMember(m.id, { roleFr: e.target.value })}
+                  placeholder="Poste FR"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Poste (AR)
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={m.roleAr}
+                  onChange={(e) => updateMember(m.id, { roleAr: e.target.value })}
+                  placeholder="المنصب بالعربية"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Biographies */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Biographie (FR)
+                </label>
+                <textarea
+                  rows={3}
+                  value={m.bioFr}
+                  onChange={(e) => updateMember(m.id, { bioFr: e.target.value })}
+                  placeholder="Biographie FR"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Biographie (AR)
+                </label>
+                <textarea
+                  rows={3}
+                  dir="rtl"
+                  value={m.bioAr}
+                  onChange={(e) => updateMember(m.id, { bioAr: e.target.value })}
+                  placeholder="نبذة بالعربية"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Profile Photo Upload + Instagram ONLY URL */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-2">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  Photo de profil
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#119C63] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0D8252] cursor-pointer">
+                    {uploadingId === m.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {uploadingId === m.id
+                        ? 'Téléversement...'
+                        : m.photoUrl
+                          ? 'Remplacer la photo'
+                          : 'Téléverser une photo'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      disabled={uploadingId === m.id}
+                      onChange={(e) => handleDirectPhotoUpload(m, e)}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPickerMemberId(m.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-[#2D73A5]" />
+                    <span>Médiathèque</span>
+                  </button>
+                  {m.photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => updateMember(m.id, { photoUrl: '' })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-red-600 hover:border-red-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Retirer</span>
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={m.photoUrl}
+                  onChange={(e) => updateMember(m.id, { photoUrl: e.target.value })}
+                  placeholder="URL photo (/assets/team/... ou /uploads/...)"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                  <Instagram className="w-3.5 h-3.5 text-[#E95999]" />
+                  <span>Profil Instagram (Instagram uniquement)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    dir="ltr"
+                    value={m.instagramUrl}
+                    onChange={(e) => updateMember(m.id, { instagramUrl: e.target.value })}
+                    placeholder="https://www.instagram.com/nom_utilisateur/"
+                    className={`flex-1 rounded-lg border bg-white px-3 py-1.5 text-xs ${
+                      igInvalid ? 'border-red-300 focus:outline-red-500' : 'border-slate-200'
+                    }`}
+                  />
+                  {m.instagramUrl && (
+                    <button
+                      type="button"
+                      onClick={() => updateMember(m.id, { instagramUrl: '' })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-red-600 hover:border-red-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Retirer</span>
+                    </button>
+                  )}
+                </div>
+                {igInvalid ? (
+                  <p className="text-[11px] text-red-600">
+                    Saisissez une URL Instagram valide (ex : https://www.instagram.com/compte/) ou
+                    retirez le lien.
+                  </p>
+                ) : validIg ? (
+                  <p className="text-[11px] text-emerald-700">
+                    Actif : le clic sur la carte, la photo, le nom ou l’icône ouvrira ce profil
+                    Instagram dans un nouvel onglet.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    Aucun lien configuré — l’icône Instagram et le lien de la carte seront masqués.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })}
 
       <div className="flex justify-end">
         <button
           type="button"
           disabled={saving}
           onClick={save}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#2D73A5] px-6 py-2.5 text-xs font-semibold text-white cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#2D73A5] px-6 py-2.5 text-xs font-semibold text-white hover:bg-[#235D87] disabled:opacity-60 cursor-pointer"
         >
-          <Save className="w-4 h-4" /> Enregistrer l’équipe
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          <span>Enregistrer l’équipe</span>
         </button>
       </div>
+
+      <MediaPickerModal
+        isOpen={Boolean(pickerMemberId)}
+        onClose={() => setPickerMemberId(null)}
+        media={media}
+        defaultFolder="team"
+        multiSelect={false}
+        onSelect={(items) => {
+          if (pickerMemberId && items[0]?.url) {
+            updateMember(pickerMemberId, { photoUrl: items[0].url });
+          }
+        }}
+        onMediaRefresh={onRefresh}
+      />
     </div>
   );
 };
@@ -771,6 +1155,8 @@ export const AdminFaqGalleryTab: React.FC<
                   captionFr: '',
                   captionAr: '',
                   instagramLink: 'https://www.instagram.com/smart_orga/',
+                  likesCount: null,
+                  commentsCount: null,
                   isPublished: true,
                   sortOrder: galList.length + 1,
                 },
@@ -851,8 +1237,31 @@ export const AdminSettingsTab: React.FC<SaveableProps & { settings: SiteSettings
   onNotify,
 }) => {
   const { adminFetch } = useAdminAuth();
-  const [draft, setDraft] = useState<SiteSettings>(settings);
+  const [draft, setDraft] = useState<SiteSettings>(() => ({
+    ...settings,
+    departureCities:
+      settings.departureCities && settings.departureCities.length > 0
+        ? settings.departureCities
+        : [...DEFAULT_DEPARTURE_CITIES],
+  }));
+  const [newCityInput, setNewCityInput] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const addGlobalCity = () => {
+    const clean = newCityInput.trim();
+    if (!clean) return;
+    const current = draft.departureCities || [];
+    if (!current.includes(clean)) {
+      setDraft({ ...draft, departureCities: [...current, clean] });
+    }
+    setNewCityInput('');
+  };
+
+  const removeGlobalCity = (city: string) => {
+    const current = draft.departureCities || [];
+    if (current.length <= 1) return;
+    setDraft({ ...draft, departureCities: current.filter((c) => c !== city) });
+  };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1003,6 +1412,72 @@ export const AdminSettingsTab: React.FC<SaveableProps & { settings: SiteSettings
             placeholder="وصف SEO بالعربية"
             className="rounded-lg border border-slate-200 px-3 py-2"
           />
+        </div>
+      </div>
+
+      {/* Global Reusable Departure Cities */}
+      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Villes de départ globales (réutilisables dans les séjours)
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Ces villes apparaissent comme choix rapides lors de la création ou modification d’un voyage.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDraft({ ...draft, departureCities: [...DEFAULT_DEPARTURE_CITIES] })}
+            className="text-[11px] font-semibold text-[#2D73A5] hover:underline cursor-pointer"
+          >
+            Réinitialiser par défaut
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {(draft.departureCities || []).map((city) => (
+            <span
+              key={city}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-800"
+            >
+              <span>{city}</span>
+              {(draft.departureCities || []).length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeGlobalCity(city)}
+                  className="text-slate-400 hover:text-red-600 cursor-pointer"
+                  aria-label={`Retirer ${city}`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={newCityInput}
+            onChange={(e) => setNewCityInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addGlobalCity();
+              }
+            }}
+            placeholder="Ex : Tanger, Meknès, Oujda..."
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs w-64"
+          />
+          <button
+            type="button"
+            onClick={addGlobalCity}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#2D73A5] hover:bg-slate-50 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Ajouter une ville</span>
+          </button>
         </div>
       </div>
 

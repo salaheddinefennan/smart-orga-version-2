@@ -425,6 +425,8 @@ const AdminShellInner: React.FC = () => {
                   destinations={payload.destinations}
                   media={payload.media}
                   travelSections={payload.travelSections}
+                  settings={payload.settings}
+                  bookings={payload.bookings}
                   onRefresh={handleRefreshAll}
                   onNotify={notify}
                 />
@@ -470,6 +472,7 @@ const AdminShellInner: React.FC = () => {
               {activeTab === 'team' && (
                 <AdminTeamTab
                   team={payload.team}
+                  media={payload.media}
                   onRefresh={handleRefreshAll}
                   onNotify={notify}
                 />
@@ -479,6 +482,7 @@ const AdminShellInner: React.FC = () => {
                 <AdminInstagramGalleryTab
                   gallery={payload.gallery}
                   media={payload.media}
+                  settings={payload.settings}
                   onRefresh={handleRefreshAll}
                   onNotify={notify}
                 />

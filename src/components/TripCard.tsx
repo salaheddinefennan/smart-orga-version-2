@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useSite } from '../context/SiteContext';
+import { formatDestinationsRoute, getOrderedDestinations } from '../lib/tripScheduling';
 import type { Trip } from '../types/smartorga';
 import { SmartImage } from './SmartImage';
 
@@ -20,10 +21,16 @@ interface TripCardProps {
 }
 
 export const TripCard: React.FC<TripCardProps> = ({ trip, categoryName }) => {
-  const { lang, t, buildWhatsappLink } = useSite();
+  const { lang, isRtl, t, data, buildWhatsappLink } = useSite();
 
   const title = lang === 'ar' ? trip.titleAr : trip.titleFr;
-  const location = lang === 'ar' ? trip.locationLabelAr : trip.locationLabelFr;
+  const orderedStops = getOrderedDestinations(trip, data?.destinations);
+  const location =
+    orderedStops.length > 0
+      ? formatDestinationsRoute(orderedStops, lang, isRtl ? ' ← ' : ' → ')
+      : lang === 'ar'
+        ? trip.locationLabelAr
+        : trip.locationLabelFr;
   const duration = lang === 'ar' ? trip.durationAr : trip.durationFr;
   const frequency = lang === 'ar' ? trip.departureFrequencyAr : trip.departureFrequencyFr;
   const groupSize = lang === 'ar' ? trip.groupSizeLabelAr : trip.groupSizeLabelFr;
@@ -167,7 +174,10 @@ export const TripCard: React.FC<TripCardProps> = ({ trip, categoryName }) => {
         {/* Bottom-Aligned Metadata, Price & Actions */}
         <div className="mt-auto">
           {trip.departureCities.length > 0 && (
-            <p className="text-[11.5px] font-medium text-slate-500 mb-3 truncate">
+            <p
+              title={trip.departureCities.join(' · ')}
+              className="text-[11.5px] font-medium text-slate-500 mb-3 truncate"
+            >
               {trip.departureCities.join(' · ')}
             </p>
           )}

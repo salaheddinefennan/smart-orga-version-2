@@ -22,6 +22,9 @@ interface SiteContextValue {
   refreshSite: () => Promise<void>;
   buildWhatsappLink: (message?: string, slot?: 'primary' | 'secondary') => string;
   trackEvent: (payload: AnalyticsTrackPayload) => void;
+  isPrivateQuoteModalOpen: boolean;
+  openPrivateQuoteModal: () => void;
+  closePrivateQuoteModal: () => void;
 }
 
 const SiteContext = createContext<SiteContextValue | null>(null);
@@ -41,6 +44,15 @@ export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [data, setData] = useState<PublicSiteBootstrap | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isPrivateQuoteModalOpen, setIsPrivateQuoteModalOpen] = useState(false);
+
+  const openPrivateQuoteModal = useCallback(() => {
+    setIsPrivateQuoteModalOpen(true);
+  }, []);
+
+  const closePrivateQuoteModal = useCallback(() => {
+    setIsPrivateQuoteModalOpen(false);
+  }, []);
 
   const setLang = useCallback((next: Language) => {
     setLangState(next);
@@ -134,8 +146,23 @@ export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshSite: fetchBootstrap,
       buildWhatsappLink,
       trackEvent,
+      isPrivateQuoteModalOpen,
+      openPrivateQuoteModal,
+      closePrivateQuoteModal,
     }),
-    [lang, setLang, data, loading, error, fetchBootstrap, buildWhatsappLink, trackEvent],
+    [
+      lang,
+      setLang,
+      data,
+      loading,
+      error,
+      fetchBootstrap,
+      buildWhatsappLink,
+      trackEvent,
+      isPrivateQuoteModalOpen,
+      openPrivateQuoteModal,
+      closePrivateQuoteModal,
+    ],
   );
 
   return <SiteContext.Provider value={value}>{children}</SiteContext.Provider>;

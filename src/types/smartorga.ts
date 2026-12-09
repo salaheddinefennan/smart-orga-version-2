@@ -49,6 +49,7 @@ export interface SiteSettings {
   seoOgImage: string;
   footerDescriptionFr: string;
   footerDescriptionAr: string;
+  departureCities?: string[];
   updatedAt: string;
 }
 
@@ -315,17 +316,41 @@ export interface SiteAnalytics {
   updatedAt: string;
 }
 
+export interface TripDestinationStop {
+  id: string;
+  slug?: string;
+  nameFr: string;
+  nameAr: string;
+  isPrimary: boolean;
+  sortOrder: number;
+}
+
+export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export type TripDepartureMode = 'single_date' | 'multiple_dates' | 'recurring_weekly';
+
+export interface TripDepartureSchedule {
+  mode: TripDepartureMode;
+  specificDate?: string;
+  specificDates?: string[];
+  weekdays?: WeekdayKey[];
+  startDate?: string;
+  endDate?: string;
+}
+
 export interface Trip {
   id: string;
   slug: string;
   categorySlug: string;
   destinationSlug: string;
+  destinationsList?: TripDestinationStop[];
   regionKey: 'north' | 'south' | 'atlas' | 'desert' | 'abroad';
   status: 'draft' | 'published';
   isFeatured: boolean;
   isPopular: boolean;
   isAvailable?: boolean;
   nextDepartureDate?: string; // ISO YYYY-MM-DD for nearest_departure sorting & filtering
+  departureSchedule?: TripDepartureSchedule;
   imageDisplayMode?: TripImageDisplayMode;
   titleFr: string;
   titleAr: string;
@@ -335,6 +360,9 @@ export interface Trip {
   shortDescriptionAr: string;
   fullDescriptionFr: string;
   fullDescriptionAr: string;
+  durationDays?: number | null;
+  durationNights?: number | null;
+  durationAutoGenerate?: boolean;
   durationFr: string;
   durationAr: string;
   departureFrequencyFr: string;
@@ -481,6 +509,8 @@ export interface GalleryItem {
   captionFr: string;
   captionAr: string;
   instagramLink: string;
+  likesCount?: number | null;
+  commentsCount?: number | null;
   isPublished: boolean;
   sortOrder: number;
 }
@@ -542,4 +572,5 @@ export interface PublicSiteBootstrap {
   faqs: FaqItem[];
   gallery: GalleryItem[];
   legalPages: LegalPage[];
+  tripDepartureOccupancy?: Record<string, Record<string, number>>;
 }

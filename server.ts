@@ -26,15 +26,24 @@ import {
   bookingRequestSchema,
   bookingStatusUpdateSchema,
   emailTemplatesPayloadSchema,
+  getValidInstagramUrl,
   headerNavPayloadSchema,
   imageOptimizationPayloadSchema,
   isSafeHttpOrRelativeUrl,
   privateTripRequestSchema,
+  teamListPayloadSchema,
   testimonialSubmissionSchema,
   travelSectionPayloadSchema,
   tripPayloadSchema,
 } from './src/lib/validation.ts';
 import { sanitizeRichHtml } from './src/lib/tripContent.ts';
+import {
+  buildTripDepartureOccupancyMap,
+  computeNextDepartureDate,
+  getDepartureSeatStats,
+  normalizeDateToIso,
+  syncTripDestinationFields,
+} from './src/lib/tripScheduling.ts';
 import type {
   AdminUserRecord,
   BookingRequest,
@@ -138,6 +147,7 @@ async function startServer() {
           .filter((g) => g.isPublished)
           .sort((a, b) => a.sortOrder - b.sortOrder),
         legalPages: db.legalPages,
+        tripDepartureOccupancy: buildTripDepartureOccupancyMap(db.bookings || []),
       };
       res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
       res.json(payload);
@@ -270,6 +280,31 @@ async function startServer() {
       if (!trip) {
         res.status(404).json({ error: 'Le séjour sélectionné n’est plus disponible.' });
         return;
+      }
+
+      // Per-departure capacity check (strictly counting confirmed bookings for that specific departure date)
+      const requestedDepartureIso = normalizeDateToIso(parsed.data.preferredDeparture);
+      if (requestedDepartureIso && trip.maxCapacity > 0) {
+        const occupancyMap = buildTripDepartureOccupancyMap(db.bookings || []);
+        const seatStats = getDepartureSeatStats(
+          trip.maxCapacity,
+          occupancyMap[trip.id],
+          requestedDepartureIso,
+        );
+        if (seatStats.confirmedSeats + parsed.data.travelersCount > seatStats.maxCapacity) {
+          const isAr = parsed.data.language === 'ar';
+          res.status(409).json({
+            error:
+              seatStats.remainingSeats <= 0
+                ? isAr
+                  ? 'عذراً، لقد اكتمل عدد المقاعد المتاحة لهذا التاريخ.'
+                  : 'Désolé, ce départ est complet pour la date sélectionnée.'
+                : isAr
+                  ? `عدد المقاعد المتبقية لهذا التاريخ هو ${seatStats.remainingSeats} فقط.`
+                  : `Il ne reste que ${seatStats.remainingSeats} place(s) disponible(s) pour cette date de départ.`,
+          });
+          return;
+        }
       }
 
       const selectedOption =
@@ -660,9 +695,25 @@ async function startServer() {
       return;
     }
     const now = new Date().toISOString();
+    const syncedDest =
+      parsed.data.destinationsList && parsed.data.destinationsList.length > 0
+        ? syncTripDestinationFields(
+            parsed.data.destinationsList,
+            parsed.data.destinationSlug,
+            db.destinations || [],
+          )
+        : null;
+    const computedNextDep = parsed.data.departureSchedule
+      ? computeNextDepartureDate(parsed.data.departureSchedule) || parsed.data.nextDepartureDate || ''
+      : parsed.data.nextDepartureDate || '';
+
     const newTrip: Trip = {
       ...parsed.data,
-      nextDepartureDate: parsed.data.nextDepartureDate || '',
+      destinationSlug: syncedDest ? syncedDest.destinationSlug : parsed.data.destinationSlug,
+      destinationsList: syncedDest ? syncedDest.destinationsList : parsed.data.destinationsList,
+      locationLabelFr: syncedDest ? syncedDest.locationLabelFr : parsed.data.locationLabelFr,
+      locationLabelAr: syncedDest ? syncedDest.locationLabelAr : parsed.data.locationLabelAr,
+      nextDepartureDate: computedNextDep,
       fullDescriptionFr: sanitizeRichHtml(parsed.data.fullDescriptionFr || ''),
       fullDescriptionAr: sanitizeRichHtml(parsed.data.fullDescriptionAr || ''),
       programFr: parsed.data.programFr !== undefined ? sanitizeRichHtml(parsed.data.programFr) : undefined,
@@ -705,10 +756,26 @@ async function startServer() {
       return;
     }
     const existing = db.trips[idx];
+    const syncedDest =
+      parsed.data.destinationsList && parsed.data.destinationsList.length > 0
+        ? syncTripDestinationFields(
+            parsed.data.destinationsList,
+            parsed.data.destinationSlug,
+            db.destinations || [],
+          )
+        : null;
+    const computedNextDep = parsed.data.departureSchedule
+      ? computeNextDepartureDate(parsed.data.departureSchedule) || parsed.data.nextDepartureDate || ''
+      : parsed.data.nextDepartureDate || '';
+
     const updated: Trip = {
       ...existing,
       ...parsed.data,
-      nextDepartureDate: parsed.data.nextDepartureDate || '',
+      destinationSlug: syncedDest ? syncedDest.destinationSlug : parsed.data.destinationSlug,
+      destinationsList: syncedDest ? syncedDest.destinationsList : parsed.data.destinationsList,
+      locationLabelFr: syncedDest ? syncedDest.locationLabelFr : parsed.data.locationLabelFr,
+      locationLabelAr: syncedDest ? syncedDest.locationLabelAr : parsed.data.locationLabelAr,
+      nextDepartureDate: computedNextDep,
       fullDescriptionFr: sanitizeRichHtml(parsed.data.fullDescriptionFr || ''),
       fullDescriptionAr: sanitizeRichHtml(parsed.data.fullDescriptionAr || ''),
       programFr: parsed.data.programFr !== undefined ? sanitizeRichHtml(parsed.data.programFr) : existing.programFr,
@@ -1091,9 +1158,19 @@ async function startServer() {
       return;
     }
     const db = await getDatabase();
+    const sanitizedCities = Array.isArray(body.departureCities)
+      ? Array.from(
+          new Set(
+            body.departureCities
+              .map((c: unknown) => (typeof c === 'string' ? c.trim() : ''))
+              .filter(Boolean),
+          ),
+        )
+      : db.settings.departureCities;
     db.settings = {
       ...db.settings,
       ...body,
+      departureCities: sanitizedCities,
       updatedAt: new Date().toISOString(),
     };
     await appendActivityLog(
@@ -1166,16 +1243,22 @@ async function startServer() {
   });
 
   app.put('/api/admin/team', requireAdmin, async (req, res) => {
-    if (!Array.isArray(req.body?.team)) {
-      res.status(400).json({ error: 'Liste d’équipe invalide.' });
-      return;
-    }
-    if (hasInvalidOptionalUrl(req.body.team.map((m: { photoUrl?: unknown }) => m?.photoUrl))) {
-      res.status(400).json({ error: 'URL de photo d’équipe invalide.' });
+    const parsed = teamListPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message;
+      res.status(400).json({
+        error: firstIssue || 'Liste d’équipe invalide.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
       return;
     }
     const db = await getDatabase();
-    db.team = req.body.team;
+    db.team = [...parsed.data.team]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((member, index) => ({
+        ...member,
+        sortOrder: index + 1,
+      }));
     await appendActivityLog(
       db,
       req.adminUser!.email,
@@ -1230,18 +1313,46 @@ async function startServer() {
     }
     if (
       hasInvalidOptionalUrl(
-        req.body.gallery.flatMap((g: { imageUrl?: unknown; thumbnailUrl?: unknown; linkUrl?: unknown }) => [
+        req.body.gallery.flatMap((g: { imageUrl?: unknown; thumbnailUrl?: unknown }) => [
           g?.imageUrl,
           g?.thumbnailUrl,
-          g?.linkUrl,
         ]),
       )
     ) {
-      res.status(400).json({ error: 'Une ou plusieurs URLs de la galerie sont invalides.' });
+      res.status(400).json({ error: 'Une ou plusieurs URLs d’images de la galerie sont invalides.' });
       return;
     }
+    for (let i = 0; i < req.body.gallery.length; i += 1) {
+      const g = req.body.gallery[i] as Record<string, unknown>;
+      const imageUrl = typeof g?.imageUrl === 'string' ? g.imageUrl.trim() : '';
+      if (!imageUrl || !isSafeHttpOrRelativeUrl(imageUrl)) {
+        res.status(400).json({ error: `Image manquante ou invalide pour la publication #${i + 1}.` });
+        return;
+      }
+      const rawIg = typeof g?.instagramLink === 'string' ? g.instagramLink.trim() : '';
+      if (!rawIg || !getValidInstagramUrl(rawIg)) {
+        res.status(400).json({
+          error: `URL du post Instagram manquante ou invalide pour la publication #${i + 1}.`,
+        });
+        return;
+      }
+    }
+    const normalizeCount = (val: unknown): number | null => {
+      if (val === '' || val === null || val === undefined) return null;
+      const num = typeof val === 'number' ? val : Number(val);
+      if (!Number.isFinite(num) || num < 0) return null;
+      return Math.floor(num);
+    };
     const db = await getDatabase();
-    db.gallery = req.body.gallery;
+    db.gallery = req.body.gallery.map((g: Record<string, unknown>, idx: number) => ({
+      ...g,
+      imageUrl: String(g?.imageUrl || '').trim(),
+      thumbnailUrl: String(g?.thumbnailUrl || g?.imageUrl || '').trim(),
+      instagramLink: getValidInstagramUrl(String(g?.instagramLink || '')) || '',
+      likesCount: normalizeCount(g?.likesCount),
+      commentsCount: normalizeCount(g?.commentsCount),
+      sortOrder: idx + 1,
+    })) as typeof db.gallery;
     await appendActivityLog(
       db,
       req.adminUser!.email,

@@ -42,6 +42,7 @@ import {
   hasTransportContent,
   shouldShowPricingFormulasSection,
 } from '../lib/tripContent';
+import { formatDestinationsRoute, getOrderedDestinations } from '../lib/tripScheduling';
 import type { TripGalleryImage } from '../types/smartorga';
 
 export const TripDetailPage: React.FC = () => {
@@ -199,7 +200,13 @@ export const TripDetailPage: React.FC = () => {
   const displayPrice = activeOption ? activeOption.price : trip.startingPrice;
   const displayPrevPrice = activeOption ? activeOption.previousPrice : trip.previousPrice;
 
-  const locationLabel = lang === 'ar' ? trip.locationLabelAr : trip.locationLabelFr;
+  const orderedStops = getOrderedDestinations(trip, data?.destinations);
+  const locationLabel =
+    orderedStops.length > 0
+      ? formatDestinationsRoute(orderedStops, lang, isRtl ? ' ← ' : ' → ')
+      : lang === 'ar'
+        ? trip.locationLabelAr
+        : trip.locationLabelFr;
   const duration = lang === 'ar' ? trip.durationAr : trip.durationFr;
   const frequency = lang === 'ar' ? trip.departureFrequencyAr : trip.departureFrequencyFr;
   const groupSize = lang === 'ar' ? trip.groupSizeLabelAr : trip.groupSizeLabelFr;
@@ -297,14 +304,23 @@ export const TripDetailPage: React.FC = () => {
     const allOther = (data?.trips || []).filter(
       (trItem) => trItem.slug !== trip.slug && trItem.status === 'published',
     );
-    const matching = allOther.filter(
-      (trItem) =>
-        trItem.destinationSlug === trip.destinationSlug ||
-        trItem.categorySlug === trip.categorySlug ||
-        trItem.regionKey === trip.regionKey,
+    const tripDestSlugs = new Set(
+      [trip.destinationSlug, ...(trip.destinationsList || []).map((s) => s.slug)].filter(Boolean),
     );
+    const matching = allOther.filter((trItem) => {
+      const otherSlugs = [
+        trItem.destinationSlug,
+        ...(trItem.destinationsList || []).map((s) => s.slug),
+      ].filter(Boolean);
+      const sharesDestination = otherSlugs.some((s) => tripDestSlugs.has(s));
+      return (
+        sharesDestination ||
+        trItem.categorySlug === trip.categorySlug ||
+        trItem.regionKey === trip.regionKey
+      );
+    });
     return matching.slice(0, 4);
-  }, [data?.trips, trip.slug, trip.destinationSlug, trip.categorySlug, trip.regionKey]);
+  }, [data?.trips, trip.slug, trip.destinationSlug, trip.destinationsList, trip.categorySlug, trip.regionKey]);
 
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
   const shareMessage =
@@ -438,6 +454,40 @@ export const TripDetailPage: React.FC = () => {
             {title}
           </h1>
 
+          {/* Ordered Multi-Destination Route Strip */}
+          {orderedStops.length > 1 && (
+            <div className="mt-3.5 flex flex-wrap items-center gap-1.5 max-w-4xl">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 me-1">
+                {lang === 'ar' ? 'مسار الرحلة:' : 'Itinéraire :'}
+              </span>
+              {orderedStops.map((stop, idx) => {
+                const stopName = lang === 'ar' ? stop.nameAr || stop.nameFr : stop.nameFr || stop.nameAr;
+                return (
+                  <React.Fragment key={stop.id || `${stopName}-${idx}`}>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                        stop.isPrimary
+                          ? 'border-[#2D73A5]/35 bg-[#2D73A5]/10 text-[#1D557D]'
+                          : 'border-slate-200/90 bg-white text-slate-700'
+                      }`}
+                    >
+                      <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <span>{stopName}</span>
+                    </span>
+                    {idx < orderedStops.length - 1 && (
+                      <ArrowRight
+                        className={`w-3.5 h-3.5 text-slate-400 shrink-0 ${isRtl ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          )}
+
           {/* Quick Spec Strip */}
           <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-4xl">
             <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3">
@@ -466,8 +516,8 @@ export const TripDetailPage: React.FC = () => {
                 <MapPin className="w-3.5 h-3.5 text-[#119C63]" aria-hidden="true" />
                 {t.tripDetail.departureCities}
               </p>
-              <p className="text-sm font-bold text-slate-900 mt-0.5 truncate">
-                {trip.departureCities.join(' · ')}
+              <p className="text-sm font-bold text-slate-900 mt-0.5 leading-snug">
+                {trip.departureCities.length > 0 ? trip.departureCities.join(' · ') : '—'}
               </p>
             </div>
           </div>
