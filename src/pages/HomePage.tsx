@@ -673,40 +673,61 @@ export const HomePage: React.FC = () => {
           catMap.set(c.slug, lang === 'ar' ? c.nameAr : c.nameFr);
         }
 
+        const bannerSurface = activeTravelSections.length % 2 === 0 ? 'bg-white' : 'bg-[#F8FAFC]';
+
         return (
-          <div key="trips" id="sejours" className="divide-y divide-slate-200/70 border-b border-slate-200/70">
+          <div
+            key="trips"
+            id="sejours"
+            className="divide-y divide-slate-200/75 border-t border-b border-slate-200/75"
+          >
             {activeTravelSections.map((section, idx) => (
               <TravelSectionCarousel
                 key={section.id}
                 section={section}
                 allTrips={data.trips}
                 categoryMap={catMap}
-                surface={idx % 2 === 0 ? 'slate' : 'white'}
+                surface={idx % 2 === 0 ? 'white' : 'slate'}
               />
             ))}
 
             {/* Quick All-Trips Explore Banner linking to dedicated /sejours catalog */}
-            <div className="bg-[#F8FAFC] py-8">
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#2D73A5]">
-                    {t.search.eyebrow}
-                  </p>
-                  <p className="text-lg font-extrabold text-slate-900 mt-0.5">
-                    {lang === 'ar'
-                      ? `اكتشف جميع الرحلات المنظمة (${data.trips.length} رحلات متاحة)`
-                      : `Explorez l’ensemble de nos séjours organisés (${data.trips.length} disponibles)`}
-                  </p>
+            <div className={`${bannerSurface} py-12 sm:py-14`}>
+              <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                <div className="rounded-xl border border-[#2D73A5]/15 bg-[#EEF5FA]/55 px-6 py-6 sm:px-8 sm:py-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+                  <div className="flex items-start sm:items-center gap-4">
+                    <div
+                      className="hidden sm:flex w-11 h-11 rounded-lg bg-white border border-[#2D73A5]/15 text-[#2D73A5] items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                      aria-hidden="true"
+                    >
+                      <Compass className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#2D73A5]">
+                        {t.search.eyebrow}
+                      </p>
+                      <p className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight mt-0.5">
+                        {lang === 'ar'
+                          ? `اكتشف جميع الرحلات المنظمة (${data.trips.length} رحلات متاحة)`
+                          : `Explorez l’ensemble de nos séjours organisés (${data.trips.length} disponibles)`}
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    to="/sejours"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#2D73A5] px-5 py-3 text-sm font-semibold text-white shadow-[0_1px_3px_rgba(45,115,165,0.25)] hover:bg-[#235D87] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>
+                      {lang === 'ar'
+                        ? 'تصفح وتصفية جميع الرحلات'
+                        : 'Voir et filtrer tous les séjours'}
+                    </span>
+                    <ArrowRight
+                      className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </Link>
                 </div>
-                <Link
-                  to="/sejours"
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#2D73A5] px-5 py-3 text-sm font-semibold text-white hover:bg-[#235D87] transition-colors whitespace-nowrap"
-                >
-                  <span>
-                    {lang === 'ar' ? 'تصفح وتصفية جميع الرحلات' : 'Voir et filtrer tous les séjours'}
-                  </span>
-                  <ArrowRight className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </Link>
               </div>
             </div>
           </div>
@@ -718,7 +739,7 @@ export const HomePage: React.FC = () => {
 
       case 'private_banner':
         return (
-          <section key="private_banner" className="py-12 bg-white">
+          <section key="private_banner" className="py-14 sm:py-16 bg-white">
             <div className="max-w-7xl mx-auto px-4 sm:px-6">
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-7 sm:p-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
                 <div className="max-w-2xl">
@@ -861,7 +882,7 @@ export const HomePage: React.FC = () => {
 
       case 'pillars':
         return (
-          <section key="pillars" className="py-14 bg-white border-t border-slate-100">
+          <section key="pillars" className="py-14 sm:py-16 bg-white border-t border-slate-100">
             <div className="max-w-7xl mx-auto px-4 sm:px-6">
               <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 text-center mb-10">
                 {lang === 'ar' ? homepage.pillars.titleAr : homepage.pillars.titleFr}
@@ -1138,7 +1159,7 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div className="lg:[&>#sejours]:bg-[#F8FAFC] lg:[&>#sejours]:border-t-0 lg:[&>#sejours]:pt-8">
+    <div className="lg:[&>#sejours]:bg-[#F8FAFC] lg:[&>#sejours]:border-t-0">
       {homepage.sectionOrder.map((sectionKey) => renderSection(sectionKey))}
 
       {/* Customer Review Submission Modal */}

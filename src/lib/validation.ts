@@ -57,6 +57,42 @@ export const bookingStatusUpdateSchema = z.object({
   internalNotes: z.string().max(2000).optional(),
 });
 
+const galleryImageSchema = z.object({
+  id: z.string().max(80),
+  url: z.string().max(600).refine(isSafeHttpOrRelativeUrl, 'URL d’image invalide'),
+  thumbnailUrl: z
+    .string()
+    .max(600)
+    .refine((u) => !u || isSafeHttpOrRelativeUrl(u), 'URL de miniature invalide')
+    .optional(),
+  altFr: z.string().max(240).optional().default(''),
+  altAr: z.string().max(240).optional().default(''),
+});
+
+const accommodationTypeEnum = z.enum([
+  '',
+  'hotel',
+  'appartements_touristiques',
+  'riad',
+  'maison_hotes',
+  'camp_touristique',
+  'bivouac',
+  'bungalow',
+  'villa',
+  'auberge',
+  'autre',
+]);
+
+const transportTypeEnum = z.enum([
+  'autocar_touristique',
+  'minibus',
+  'voiture_privee',
+  'avion',
+  'train',
+  'transport_mixte',
+  'autre',
+]);
+
 export const tripPayloadSchema = z.object({
   slug: z
     .string()
@@ -74,18 +110,18 @@ export const tripPayloadSchema = z.object({
   titleAr: z.string().trim().min(3).max(200),
   locationLabelFr: z.string().trim().min(2).max(240),
   locationLabelAr: z.string().trim().min(2).max(240),
-  shortDescriptionFr: z.string().trim().min(5).max(500),
-  shortDescriptionAr: z.string().trim().min(5).max(500),
-  fullDescriptionFr: z.string().trim().min(10).max(5000),
-  fullDescriptionAr: z.string().trim().min(10).max(5000),
+  shortDescriptionFr: z.string().trim().min(3).max(500),
+  shortDescriptionAr: z.string().trim().min(3).max(500),
+  fullDescriptionFr: z.string().max(25000).optional().default(''),
+  fullDescriptionAr: z.string().max(25000).optional().default(''),
   durationFr: z.string().trim().min(2).max(80),
   durationAr: z.string().trim().min(2).max(80),
   departureFrequencyFr: z.string().trim().min(2).max(120),
   departureFrequencyAr: z.string().trim().min(2).max(120),
   upcomingDates: z.array(z.string().max(80)).default([]),
   departureCities: z.array(z.string().max(60)).min(1),
-  meetingPointsFr: z.string().max(500).default(''),
-  meetingPointsAr: z.string().max(500).default(''),
+  meetingPointsFr: z.string().max(1500).optional().default(''),
+  meetingPointsAr: z.string().max(1500).optional().default(''),
   groupSizeLabelFr: z.string().max(80).default('1 à 45 personnes'),
   groupSizeLabelAr: z.string().max(80).default('من 1 إلى 45 شخصاً'),
   maxCapacity: z.coerce.number().int().min(1).max(200),
@@ -109,28 +145,59 @@ export const tripPayloadSchema = z.object({
       }),
     )
     .default([]),
+  programFr: z.string().max(25000).optional(),
+  programAr: z.string().max(25000).optional(),
   pricingOptions: z
     .array(
       z.object({
         id: z.string().max(80),
         labelFr: z.string().max(160),
         labelAr: z.string().max(160),
-        descriptionFr: z.string().max(400).default(''),
-        descriptionAr: z.string().max(400).default(''),
+        descriptionFr: z.string().max(400).optional().default(''),
+        descriptionAr: z.string().max(400).optional().default(''),
         price: z.coerce.number().int().min(0),
         previousPrice: z.coerce.number().int().min(0).nullable().optional(),
         isDefault: z.boolean().default(false),
+        benefitsFr: z.array(z.string().max(240)).optional().default([]),
+        benefitsAr: z.array(z.string().max(240)).optional().default([]),
       }),
     )
     .default([]),
-  accommodationFr: z.string().max(1000).default(''),
-  accommodationAr: z.string().max(1000).default(''),
-  transportFr: z.string().max(1000).default(''),
-  transportAr: z.string().max(1000).default(''),
-  cancellationPolicyFr: z.string().max(1500).default(''),
-  cancellationPolicyAr: z.string().max(1500).default(''),
-  importantInfoFr: z.string().max(1500).default(''),
-  importantInfoAr: z.string().max(1500).default(''),
+  accommodationFr: z.string().max(2000).optional().default(''),
+  accommodationAr: z.string().max(2000).optional().default(''),
+  accommodation: z
+    .object({
+      type: accommodationTypeEnum.default(''),
+      customTypeFr: z.string().max(160).optional().default(''),
+      customTypeAr: z.string().max(160).optional().default(''),
+      establishmentName: z.string().max(200).optional().default(''),
+      nights: z.coerce.number().int().min(0).max(90).nullable().optional(),
+      descriptionFr: z.string().max(3000).optional().default(''),
+      descriptionAr: z.string().max(3000).optional().default(''),
+      detailsFr: z.string().max(2000).optional().default(''),
+      detailsAr: z.string().max(2000).optional().default(''),
+      photos: z.array(galleryImageSchema).max(20).optional().default([]),
+    })
+    .optional(),
+  transportFr: z.string().max(2000).optional().default(''),
+  transportAr: z.string().max(2000).optional().default(''),
+  transport: z
+    .object({
+      types: z.array(transportTypeEnum).max(10).default([]),
+      customTypeFr: z.string().max(160).optional().default(''),
+      customTypeAr: z.string().max(160).optional().default(''),
+      descriptionFr: z.string().max(3000).optional().default(''),
+      descriptionAr: z.string().max(3000).optional().default(''),
+      detailsFr: z.string().max(2000).optional().default(''),
+      detailsAr: z.string().max(2000).optional().default(''),
+      photos: z.array(galleryImageSchema).max(20).optional().default([]),
+    })
+    .optional(),
+  cancellationPolicyFr: z.string().max(2000).optional().default(''),
+  cancellationPolicyAr: z.string().max(2000).optional().default(''),
+  useDefaultCancellationPolicy: z.boolean().optional().default(true),
+  importantInfoFr: z.string().max(2000).optional().default(''),
+  importantInfoAr: z.string().max(2000).optional().default(''),
   specialOfferFr: z.string().max(300).optional().default(''),
   specialOfferAr: z.string().max(300).optional().default(''),
   coverImageUrl: z
@@ -143,31 +210,18 @@ export const tripPayloadSchema = z.object({
     .min(1)
     .max(600)
     .refine(isSafeHttpOrRelativeUrl, 'URL de miniature invalide'),
-  gallery: z
-    .array(
-      z.object({
-        id: z.string().max(80),
-        url: z.string().max(600).refine(isSafeHttpOrRelativeUrl, 'URL d’image de galerie invalide'),
-        thumbnailUrl: z
-          .string()
-          .max(600)
-          .refine((u) => !u || isSafeHttpOrRelativeUrl(u), 'URL de miniature invalide')
-          .optional(),
-        altFr: z.string().max(240).default(''),
-        altAr: z.string().max(240).default(''),
-      }),
-    )
-    .default([]),
+  gallery: z.array(galleryImageSchema).default([]),
   whatsappSlot: z.enum(['primary', 'secondary']).default('primary'),
-  seoTitleFr: z.string().max(160).default(''),
-  seoTitleAr: z.string().max(160).default(''),
-  seoDescriptionFr: z.string().max(320).default(''),
-  seoDescriptionAr: z.string().max(320).default(''),
+  seoTitleFr: z.string().max(160).optional().default(''),
+  seoTitleAr: z.string().max(160).optional().default(''),
+  seoDescriptionFr: z.string().max(320).optional().default(''),
+  seoDescriptionAr: z.string().max(320).optional().default(''),
   imageDisplayMode: z.enum(['cover', 'contain']).optional().default('cover'),
   nextDepartureDate: z
     .string()
     .max(30)
     .regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Format de date attendu : AAAA-MM-JJ')
+    .nullable()
     .optional()
     .default(''),
   isAvailable: z.boolean().optional().default(true),

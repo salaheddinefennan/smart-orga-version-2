@@ -150,6 +150,8 @@ export interface TripPricingOption {
   price: number;
   previousPrice?: number | null;
   isDefault: boolean;
+  benefitsFr?: string[];
+  benefitsAr?: string[];
 }
 
 export interface TripItineraryDay {
@@ -166,6 +168,51 @@ export interface TripGalleryImage {
   thumbnailUrl?: string;
   altFr: string;
   altAr: string;
+}
+
+export type AccommodationType =
+  | 'hotel'
+  | 'appartements_touristiques'
+  | 'riad'
+  | 'maison_hotes'
+  | 'camp_touristique'
+  | 'bivouac'
+  | 'bungalow'
+  | 'villa'
+  | 'auberge'
+  | 'autre';
+
+export interface TripAccommodationDetails {
+  type: AccommodationType | '';
+  customTypeFr?: string;
+  customTypeAr?: string;
+  establishmentName?: string;
+  nights?: number | null;
+  descriptionFr?: string;
+  descriptionAr?: string;
+  detailsFr?: string;
+  detailsAr?: string;
+  photos?: TripGalleryImage[];
+}
+
+export type TransportType =
+  | 'autocar_touristique'
+  | 'minibus'
+  | 'voiture_privee'
+  | 'avion'
+  | 'train'
+  | 'transport_mixte'
+  | 'autre';
+
+export interface TripTransportDetails {
+  types: TransportType[];
+  customTypeFr?: string;
+  customTypeAr?: string;
+  descriptionFr?: string;
+  descriptionAr?: string;
+  detailsFr?: string;
+  detailsAr?: string;
+  photos?: TripGalleryImage[];
 }
 
 export type TripImageDisplayMode = 'cover' | 'contain';
@@ -309,13 +356,18 @@ export interface Trip {
   exclusionsFr: string[];
   exclusionsAr: string[];
   itinerary: TripItineraryDay[];
+  programFr?: string;
+  programAr?: string;
   pricingOptions: TripPricingOption[];
   accommodationFr: string;
   accommodationAr: string;
+  accommodation?: TripAccommodationDetails;
   transportFr: string;
   transportAr: string;
+  transport?: TripTransportDetails;
   cancellationPolicyFr: string;
   cancellationPolicyAr: string;
+  useDefaultCancellationPolicy?: boolean;
   importantInfoFr: string;
   importantInfoAr: string;
   specialOfferFr?: string;

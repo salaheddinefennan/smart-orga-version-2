@@ -44,7 +44,7 @@ export const TripsListPage: React.FC = () => {
         initialDestination={initialDestination}
         initialRegion={initialRegion}
         initialPopularOnly={initialPopularOnly}
-        pageSize={9}
+        pageSize={12}
         showHeading={false}
       />
 

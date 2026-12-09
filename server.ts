@@ -34,6 +34,7 @@ import {
   travelSectionPayloadSchema,
   tripPayloadSchema,
 } from './src/lib/validation.ts';
+import { sanitizeRichHtml } from './src/lib/tripContent.ts';
 import type {
   AdminUserRecord,
   BookingRequest,
@@ -661,6 +662,11 @@ async function startServer() {
     const now = new Date().toISOString();
     const newTrip: Trip = {
       ...parsed.data,
+      nextDepartureDate: parsed.data.nextDepartureDate || '',
+      fullDescriptionFr: sanitizeRichHtml(parsed.data.fullDescriptionFr || ''),
+      fullDescriptionAr: sanitizeRichHtml(parsed.data.fullDescriptionAr || ''),
+      programFr: parsed.data.programFr !== undefined ? sanitizeRichHtml(parsed.data.programFr) : undefined,
+      programAr: parsed.data.programAr !== undefined ? sanitizeRichHtml(parsed.data.programAr) : undefined,
       id: crypto.randomUUID(),
       viewCount: 0,
       createdAt: now,
@@ -702,6 +708,11 @@ async function startServer() {
     const updated: Trip = {
       ...existing,
       ...parsed.data,
+      nextDepartureDate: parsed.data.nextDepartureDate || '',
+      fullDescriptionFr: sanitizeRichHtml(parsed.data.fullDescriptionFr || ''),
+      fullDescriptionAr: sanitizeRichHtml(parsed.data.fullDescriptionAr || ''),
+      programFr: parsed.data.programFr !== undefined ? sanitizeRichHtml(parsed.data.programFr) : existing.programFr,
+      programAr: parsed.data.programAr !== undefined ? sanitizeRichHtml(parsed.data.programAr) : existing.programAr,
       updatedAt: new Date().toISOString(),
     };
     db.trips[idx] = updated;
@@ -1579,6 +1590,12 @@ async function startServer() {
         t.gallery.forEach((g) => {
           if (g.url === oldUrl) g.url = replaced.publicUrl;
         });
+        t.accommodation?.photos?.forEach((g) => {
+          if (g.url === oldUrl) g.url = replaced.publicUrl;
+        });
+        t.transport?.photos?.forEach((g) => {
+          if (g.url === oldUrl) g.url = replaced.publicUrl;
+        });
       });
       db.gallery.forEach((g) => {
         if (g.imageUrl === oldUrl) g.imageUrl = replaced.publicUrl;
@@ -1615,7 +1632,13 @@ async function startServer() {
     }
     // Check if image is referenced in trips or gallery before deleting
     const inUse =
-      db.trips.some((t) => t.coverImageUrl === asset.publicUrl) ||
+      db.trips.some(
+        (t) =>
+          t.coverImageUrl === asset.publicUrl ||
+          t.gallery?.some((g) => g.url === asset.publicUrl) ||
+          t.accommodation?.photos?.some((g) => g.url === asset.publicUrl) ||
+          t.transport?.photos?.some((g) => g.url === asset.publicUrl),
+      ) ||
       db.gallery.some((g) => g.imageUrl === asset.publicUrl);
     if (inUse && req.query.force !== 'true') {
       res.status(409).json({
@@ -1644,8 +1667,25 @@ async function startServer() {
 
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) {
+          next();
+          return;
+        }
+        const code = result.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR disabled in preview */',
+        );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.send(code);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {

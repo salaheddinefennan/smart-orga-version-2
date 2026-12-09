@@ -1,5 +1,5 @@
 const RECENTLY_VIEWED_KEY = 'smartorga_recently_viewed_v1';
-const MAX_RECENT_ITEMS = 4;
+const MAX_RECENT_ITEMS = 5;
 
 export interface RecentlyViewedEntry {
   slug: string;
