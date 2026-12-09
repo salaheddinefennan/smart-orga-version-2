@@ -91,6 +91,10 @@ export interface HomepageConfig {
     taglineAr: string;
     featuredTripSlugs: string[];
     heroImageUrl: string;
+    mobileHeroImageUrl?: string;
+    mobileHeroPreviousImageUrl?: string;
+    mobileHeroPositionX?: number;
+    mobileHeroPositionY?: number;
   };
   trustStats: TrustStat[];
   privateBanner: {
@@ -181,6 +185,7 @@ export type AccommodationType =
   | 'bungalow'
   | 'villa'
   | 'auberge'
+  | 'multiple'
   | 'autre';
 
 export interface TripAccommodationDetails {
@@ -226,6 +231,8 @@ export type TravelSectionSortMode =
   | 'price_asc'
   | 'price_desc';
 
+export type TravelSectionPresentation = 'standard' | 'featured_highlight';
+
 export interface HomepageTravelSection {
   id: string;
   slug: string;
@@ -245,6 +252,10 @@ export interface HomepageTravelSection {
   autoplayEnabled: boolean;
   autoplaySpeed: number; // ms between steps (1500 - 15000)
   cardImageFit: 'auto' | 'cover' | 'contain';
+  /** Visual presentation mode: standard alternating carousel or featured warm highlight ("Voyages à la une") */
+  presentation?: TravelSectionPresentation;
+  /** Optional safe hex background color (e.g. #FBF4E8) used when presentation is featured_highlight */
+  backgroundColor?: string;
   /** Ordered list of Trip IDs linked to this section (relational join, never duplicates trips) */
   tripIds: string[];
   viewCount: number;
@@ -329,13 +340,48 @@ export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
 export type TripDepartureMode = 'single_date' | 'multiple_dates' | 'recurring_weekly';
 
+export interface DepartureCityRecord {
+  id: string;
+  name: string;
+  nameAr?: string;
+  normalizedName: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MeetingPointRecord {
+  id: string;
+  cityId: string;
+  cityName: string;
+  name: string;
+  nameAr?: string;
+  defaultTime?: string;
+  normalizedKey: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TripMeetingPointAssignment {
+  id: string;
+  meetingPointId?: string;
+  cityId?: string;
+  cityName: string;
+  meetingPointName: string;
+  meetingPointNameAr?: string;
+  meetingTime?: string;
+}
+
 export interface TripDepartureSchedule {
   mode: TripDepartureMode;
   specificDate?: string;
   specificDates?: string[];
   weekdays?: WeekdayKey[];
-  startDate?: string;
-  endDate?: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  isPaused?: boolean;
 }
 
 export interface Trip {
@@ -346,6 +392,7 @@ export interface Trip {
   destinationsList?: TripDestinationStop[];
   regionKey: 'north' | 'south' | 'atlas' | 'desert' | 'abroad';
   status: 'draft' | 'published';
+  hasBeenPublished?: boolean;
   isFeatured: boolean;
   isPopular: boolean;
   isAvailable?: boolean;
@@ -369,6 +416,8 @@ export interface Trip {
   departureFrequencyAr: string;
   upcomingDates: string[];
   departureCities: string[];
+  meetingPointAssignments?: TripMeetingPointAssignment[];
+  meetingPointsAutoSync?: boolean;
   meetingPointsFr: string;
   meetingPointsAr: string;
   groupSizeLabelFr: string;
@@ -426,6 +475,8 @@ export interface BookingRequest {
   email: string;
   preferredDeparture: string;
   departureCity: string;
+  meetingPointId?: string;
+  meetingPointName?: string;
   travelersCount: number;
   pricingOptionLabel: string;
   pricingOptionPrice: number;

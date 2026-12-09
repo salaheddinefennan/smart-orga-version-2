@@ -135,7 +135,9 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
             includeUnavailable: true,
           }).length > 0;
         const fallbackMatches = Boolean(
-          trip.nextDepartureDate && trip.nextDepartureDate >= departureDateFilter,
+          !trip.departureSchedule &&
+            trip.nextDepartureDate &&
+            trip.nextDepartureDate >= departureDateFilter,
         );
         if (!hasScheduledOnOrAfter && !fallbackMatches) {
           return false;

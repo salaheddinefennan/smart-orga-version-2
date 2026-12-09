@@ -18,7 +18,6 @@ import {
   MessageCircle,
   Moon,
   Share2,
-  ShieldAlert,
   Star,
   Tag,
   Users,
@@ -30,6 +29,7 @@ import { RichContentRenderer } from '../components/RichContentRenderer';
 import { SmartImage } from '../components/SmartImage';
 import { TripCard } from '../components/TripCard';
 import { useSite } from '../context/SiteContext';
+import { STANDARD_CANCELLATION_POLICY } from '../lib/cancellationPolicy';
 import { recordRecentlyViewedTrip } from '../lib/recentlyViewed';
 import { usePageSeo } from '../lib/seo';
 import {
@@ -221,6 +221,8 @@ export const TripDetailPage: React.FC = () => {
     (item) => item && item.trim().length > 0,
   );
   const meetingPoints = ((lang === 'ar' ? trip.meetingPointsAr : trip.meetingPointsFr) || '').trim();
+  const structuredMeetingPoints = trip.meetingPointAssignments || [];
+  const hasMeetingPointsDisplay = structuredMeetingPoints.length > 0 || Boolean(meetingPoints);
   const importantInfo = ((lang === 'ar' ? trip.importantInfoAr : trip.importantInfoFr) || '').trim();
   const specialOffer = ((lang === 'ar' ? trip.specialOfferAr : trip.specialOfferFr) || '').trim();
 
@@ -275,27 +277,15 @@ export const TripDetailPage: React.FC = () => {
     )?.trim() || '';
   const transportPhotos = (tr?.photos || []).filter((p) => Boolean(p?.url?.trim()));
 
-  // Cancellation Policy (trip-specific override OR optional global fallback)
-  const rawSpecificCancellation = (
-    (lang === 'ar' ? trip.cancellationPolicyAr : trip.cancellationPolicyFr) || ''
-  ).trim();
-  const globalCancellationPage = data?.legalPages.find((p) => p.slug === 'cancellation');
-  const rawGlobalCancellation = globalCancellationPage
-    ? (lang === 'ar' ? globalCancellationPage.contentAr : globalCancellationPage.contentFr)
-        .replace(/\[(?:Personnalisez|يمكن تخصيص)[^\]]*\]/g, '')
-        .trim()
-    : '';
-  const cancellationText =
-    rawSpecificCancellation ||
-    (trip.useDefaultCancellationPolicy !== false ? rawGlobalCancellation : '');
+  const standardCancellationPolicy = STANDARD_CANCELLATION_POLICY[lang];
 
   const showPracticalSection =
-    showAccommodation || showTransport || Boolean(meetingPoints) || Boolean(importantInfo);
+    showAccommodation || showTransport || hasMeetingPointsDisplay || Boolean(importantInfo);
 
   const practicalCardCount =
     (showAccommodation ? 1 : 0) +
     (showTransport ? 1 : 0) +
-    (meetingPoints ? 1 : 0) +
+    (hasMeetingPointsDisplay ? 1 : 0) +
     (importantInfo ? 1 : 0);
 
   const relatedReviews = (data?.testimonials || []).filter((r) => r.tripSlug === trip.slug);
@@ -944,15 +934,40 @@ export const TripDetailPage: React.FC = () => {
                   </div>
                 )}
 
-                {meetingPoints && (
-                  <div className="rounded-2xl border border-slate-200/90 p-5 bg-white">
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2">
+                {hasMeetingPointsDisplay && (
+                  <div className="rounded-2xl border border-slate-200/90 p-5 bg-white space-y-3">
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-[#119C63] shrink-0" aria-hidden="true" />
                       <span>{t.tripDetail.meetingPoints}</span>
                     </h3>
-                    <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                      {meetingPoints}
-                    </p>
+                    {structuredMeetingPoints.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {structuredMeetingPoints.map((mp) => (
+                          <div
+                            key={mp.id}
+                            className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#2D73A5]">{mp.cityName}</p>
+                              <p className="text-sm font-semibold text-slate-800 truncate">
+                                {lang === 'ar'
+                                  ? mp.meetingPointNameAr?.trim() || mp.meetingPointName
+                                  : mp.meetingPointName}
+                              </p>
+                            </div>
+                            {mp.meetingTime && (
+                              <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-xs font-bold text-slate-700 tabular-nums shrink-0">
+                                {mp.meetingTime}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                        {meetingPoints}
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -970,18 +985,24 @@ export const TripDetailPage: React.FC = () => {
               </section>
             )}
 
-            {/* Cancellation Policy */}
-            {cancellationText && (
-              <section className="rounded-2xl border border-slate-200 bg-slate-50/70 p-6">
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mb-2">
-                  <ShieldAlert className="w-4 h-4 text-[#2D73A5]" aria-hidden="true" />
-                  <span>{t.tripDetail.cancellation}</span>
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                  {cancellationText}
-                </p>
-              </section>
-            )}
+            {/* Global Standard Cancellation Policy */}
+            <section
+              aria-labelledby="standard-cancellation-policy-title"
+              className="rounded-2xl border border-amber-200 bg-amber-50/60 p-6"
+            >
+              <h3
+                id="standard-cancellation-policy-title"
+                className="text-base font-bold text-slate-900 flex items-center gap-2 mb-3"
+              >
+                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
+                <span>{standardCancellationPolicy.title}</span>
+              </h3>
+              <div className="space-y-3.5 text-sm text-slate-600 leading-relaxed">
+                {standardCancellationPolicy.paragraphs.map((paragraph, idx) => (
+                  <p key={idx}>{paragraph}</p>
+                ))}
+              </div>
+            </section>
 
             {/* Trip-related Customer Reviews */}
             {relatedReviews.length > 0 && (

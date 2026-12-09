@@ -25,11 +25,13 @@ import {
   analyticsTrackSchema,
   bookingRequestSchema,
   bookingStatusUpdateSchema,
+  departureCityPayloadSchema,
   emailTemplatesPayloadSchema,
   getValidInstagramUrl,
   headerNavPayloadSchema,
   imageOptimizationPayloadSchema,
   isSafeHttpOrRelativeUrl,
+  meetingPointPayloadSchema,
   privateTripRequestSchema,
   teamListPayloadSchema,
   testimonialSubmissionSchema,
@@ -41,14 +43,24 @@ import {
   buildTripDepartureOccupancyMap,
   computeNextDepartureDate,
   getDepartureSeatStats,
+  getScheduledDepartureOccurrences,
   normalizeDateToIso,
   syncTripDestinationFields,
 } from './src/lib/tripScheduling.ts';
+import {
+  buildMeetingPointNormalizedKey,
+  computeLibraryUsageSummary,
+  normalizeLibraryText,
+} from './src/lib/departureLibrary.ts';
+import { syncPricingWithPackages } from './src/lib/tripEditorChecklist.ts';
+import { generateUniqueTripSlug } from './src/lib/tripSlug.ts';
 import type {
   AdminUserRecord,
   BookingRequest,
+  DepartureCityRecord,
   HomepageTravelSection,
   MediaFolder,
+  MeetingPointRecord,
   PrivateTripRequest,
   PublicSiteBootstrap,
   Testimonial,
@@ -325,6 +337,8 @@ async function startServer() {
         email: parsed.data.email,
         preferredDeparture: parsed.data.preferredDeparture,
         departureCity: parsed.data.departureCity,
+        meetingPointId: parsed.data.meetingPointId || undefined,
+        meetingPointName: parsed.data.meetingPointName || undefined,
         travelersCount: parsed.data.travelersCount,
         pricingOptionLabel: selectedOption
           ? parsed.data.language === 'ar'
@@ -361,6 +375,8 @@ async function startServer() {
             email: booking.email,
             preferred_departure: booking.preferredDeparture,
             departure_city: booking.departureCity,
+            meeting_point_id: booking.meetingPointId || null,
+            meeting_point_name: booking.meetingPointName || null,
             travelers_count: booking.travelersCount,
             pricing_option_label: booking.pricingOptionLabel,
             pricing_option_price: booking.pricingOptionPrice,
@@ -675,8 +691,454 @@ async function startServer() {
       legalPages: db.legalPages,
       bookings: db.bookings,
       privateRequests: db.privateRequests,
+      departureCitiesLibrary: [...(db.departureCitiesLibrary || [])].sort(
+        (a, b) => a.sortOrder - b.sortOrder,
+      ),
+      meetingPointsLibrary: db.meetingPointsLibrary || [],
       activityLogs: db.activityLogs,
     });
+  });
+
+  // --- CENTRAL DEPARTURE CITIES & MEETING POINTS LIBRARY ---
+  const syncActiveCitiesToSettings = (db: Awaited<ReturnType<typeof getDatabase>>) => {
+    const activeNames = [...(db.departureCitiesLibrary || [])]
+      .filter((c) => c.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((c) => c.name);
+    if (activeNames.length > 0) {
+      db.settings.departureCities = activeNames;
+    }
+  };
+
+  app.get('/api/admin/departure-library', requireAdmin, async (_req, res) => {
+    const db = await getDatabase();
+    const cities = [...(db.departureCitiesLibrary || [])].sort((a, b) => a.sortOrder - b.sortOrder);
+    const meetingPoints = db.meetingPointsLibrary || [];
+    const usage = computeLibraryUsageSummary(
+      cities,
+      meetingPoints,
+      db.trips || [],
+      db.bookings || [],
+    );
+    res.json({ cities, meetingPoints, usage });
+  });
+
+  app.post('/api/admin/departure-library/cities', requireAdmin, async (req, res) => {
+    const parsed = departureCityPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Données de ville invalides.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const db = await getDatabase();
+    const normalizedName = normalizeLibraryText(parsed.data.name);
+    if (normalizedName.length < 2) {
+      res.status(400).json({ error: 'Le nom de la ville est trop court.' });
+      return;
+    }
+    const existing = db.departureCitiesLibrary.find((c) => c.normalizedName === normalizedName);
+    if (existing) {
+      if (parsed.data.upsertIfExists) {
+        if (!existing.isActive) {
+          existing.isActive = true;
+          existing.updatedAt = new Date().toISOString();
+          syncActiveCitiesToSettings(db);
+          await saveDatabase(db);
+        }
+        res.status(200).json({ city: existing, duplicate: true });
+        return;
+      }
+      res.status(409).json({ error: 'Cette ville de départ existe déjà dans la bibliothèque.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const city: DepartureCityRecord = {
+      id: `city-${crypto.randomUUID().slice(0, 8)}`,
+      name: parsed.data.name.trim(),
+      nameAr: (parsed.data.nameAr || '').trim(),
+      normalizedName,
+      isActive: parsed.data.isActive,
+      sortOrder: db.departureCitiesLibrary.length,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.departureCitiesLibrary.push(city);
+    syncActiveCitiesToSettings(db);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'DEPARTURE_CITY_CREATE',
+      'departure_city',
+      `Ajout de la ville « ${city.name} » à la bibliothèque`,
+      city.id,
+    );
+    await saveDatabase(db);
+
+    const supa = getSupabaseAdminClient();
+    if (supa) {
+      await supa
+        .from('departure_cities')
+        .upsert({
+          id: city.id,
+          name: city.name,
+          name_ar: city.nameAr || '',
+          normalized_name: city.normalizedName,
+          is_active: city.isActive,
+          sort_order: city.sortOrder,
+          created_at: city.createdAt,
+          updated_at: city.updatedAt,
+        })
+        .then(() => undefined, () => undefined);
+    }
+
+    res.status(201).json({ city });
+  });
+
+  app.put('/api/admin/departure-library/cities/:id', requireAdmin, async (req, res) => {
+    const parsed = departureCityPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Données de ville invalides.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const db = await getDatabase();
+    const city = db.departureCitiesLibrary.find((c) => c.id === req.params.id);
+    if (!city) {
+      res.status(404).json({ error: 'Ville de départ introuvable.' });
+      return;
+    }
+    const normalizedName = normalizeLibraryText(parsed.data.name);
+    if (normalizedName.length < 2) {
+      res.status(400).json({ error: 'Le nom de la ville est trop court.' });
+      return;
+    }
+    if (
+      db.departureCitiesLibrary.some(
+        (c) => c.id !== city.id && c.normalizedName === normalizedName,
+      )
+    ) {
+      res.status(409).json({ error: 'Une autre ville porte déjà ce nom.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    city.name = parsed.data.name.trim();
+    city.nameAr = (parsed.data.nameAr || '').trim();
+    city.normalizedName = normalizedName;
+    city.isActive = parsed.data.isActive;
+    city.updatedAt = now;
+
+    // Update cached cityName on library meeting points (without mutating historical trips or bookings)
+    for (const mp of db.meetingPointsLibrary) {
+      if (mp.cityId === city.id) {
+        mp.cityName = city.name;
+        mp.updatedAt = now;
+      }
+    }
+
+    syncActiveCitiesToSettings(db);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'DEPARTURE_CITY_UPDATE',
+      'departure_city',
+      `Mise à jour de la ville « ${city.name} » (${city.isActive ? 'Active' : 'Inactive'})`,
+      city.id,
+    );
+    await saveDatabase(db);
+
+    const supa = getSupabaseAdminClient();
+    if (supa) {
+      await supa
+        .from('departure_cities')
+        .upsert({
+          id: city.id,
+          name: city.name,
+          name_ar: city.nameAr || '',
+          normalized_name: city.normalizedName,
+          is_active: city.isActive,
+          sort_order: city.sortOrder,
+          created_at: city.createdAt,
+          updated_at: city.updatedAt,
+        })
+        .then(() => undefined, () => undefined);
+    }
+
+    res.json({ city });
+  });
+
+  app.delete('/api/admin/departure-library/cities/:id', requireAdmin, async (req, res) => {
+    const db = await getDatabase();
+    const city = db.departureCitiesLibrary.find((c) => c.id === req.params.id);
+    if (!city) {
+      res.status(404).json({ error: 'Ville de départ introuvable.' });
+      return;
+    }
+    const usage = computeLibraryUsageSummary(
+      db.departureCitiesLibrary,
+      db.meetingPointsLibrary,
+      db.trips || [],
+      db.bookings || [],
+    );
+    if (
+      (usage.cityMeetingPointsCount[city.id] || 0) > 0 ||
+      (usage.cityTripsCount[city.id] || 0) > 0 ||
+      (usage.cityBookingsCount[city.id] || 0) > 0
+    ) {
+      res.status(409).json({
+        error:
+          'Cette ville est associée à des points de rencontre, séjours ou réservations. Désactivez-la pour préserver l’historique.',
+        inUse: true,
+      });
+      return;
+    }
+
+    db.departureCitiesLibrary = db.departureCitiesLibrary.filter((c) => c.id !== city.id);
+    syncActiveCitiesToSettings(db);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'DEPARTURE_CITY_DELETE',
+      'departure_city',
+      `Suppression de la ville inutilisée « ${city.name} »`,
+      city.id,
+    );
+    await saveDatabase(db);
+
+    const supa = getSupabaseAdminClient();
+    if (supa) {
+      await supa
+        .from('departure_cities')
+        .delete()
+        .eq('id', city.id)
+        .then(() => undefined, () => undefined);
+    }
+
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/departure-library/meeting-points', requireAdmin, async (req, res) => {
+    const parsed = meetingPointPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Données du point de rencontre invalides.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const db = await getDatabase();
+    const city = db.departureCitiesLibrary.find((c) => c.id === parsed.data.cityId);
+    if (!city) {
+      res.status(404).json({ error: 'Ville de départ associée introuvable.' });
+      return;
+    }
+    const normalizedName = normalizeLibraryText(parsed.data.name);
+    if (normalizedName.length < 2) {
+      res.status(400).json({ error: 'Le nom du point de rencontre est trop court.' });
+      return;
+    }
+    const normalizedKey = buildMeetingPointNormalizedKey(city.id, parsed.data.name);
+    const existing = db.meetingPointsLibrary.find((m) => m.normalizedKey === normalizedKey);
+    if (existing) {
+      if (parsed.data.upsertIfExists) {
+        let changed = false;
+        if (!existing.isActive) {
+          existing.isActive = true;
+          changed = true;
+        }
+        if (!existing.defaultTime && parsed.data.defaultTime?.trim()) {
+          existing.defaultTime = parsed.data.defaultTime.trim();
+          changed = true;
+        }
+        if (changed) {
+          existing.updatedAt = new Date().toISOString();
+          await saveDatabase(db);
+        }
+        res.status(200).json({ meetingPoint: existing, duplicate: true });
+        return;
+      }
+      res.status(409).json({
+        error: `Ce point de rencontre existe déjà pour ${city.name}.`,
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const mp: MeetingPointRecord = {
+      id: `mp-${crypto.randomUUID().slice(0, 8)}`,
+      cityId: city.id,
+      cityName: city.name,
+      name: parsed.data.name.trim(),
+      nameAr: (parsed.data.nameAr || '').trim(),
+      defaultTime: (parsed.data.defaultTime || '').trim(),
+      normalizedKey,
+      isActive: parsed.data.isActive,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.meetingPointsLibrary.push(mp);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'MEETING_POINT_CREATE',
+      'meeting_point',
+      `Ajout du point de rencontre « ${mp.name} » (${city.name})`,
+      mp.id,
+    );
+    await saveDatabase(db);
+
+    const supa = getSupabaseAdminClient();
+    if (supa) {
+      await supa
+        .from('departure_meeting_points')
+        .upsert({
+          id: mp.id,
+          city_id: mp.cityId,
+          city_name: mp.cityName,
+          name: mp.name,
+          name_ar: mp.nameAr || '',
+          default_time: mp.defaultTime || '',
+          normalized_key: mp.normalizedKey,
+          is_active: mp.isActive,
+          created_at: mp.createdAt,
+          updated_at: mp.updatedAt,
+        })
+        .then(() => undefined, () => undefined);
+    }
+
+    res.status(201).json({ meetingPoint: mp });
+  });
+
+  app.put('/api/admin/departure-library/meeting-points/:id', requireAdmin, async (req, res) => {
+    const parsed = meetingPointPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Données du point de rencontre invalides.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const db = await getDatabase();
+    const mp = db.meetingPointsLibrary.find((m) => m.id === req.params.id);
+    if (!mp) {
+      res.status(404).json({ error: 'Point de rencontre introuvable.' });
+      return;
+    }
+    const city = db.departureCitiesLibrary.find((c) => c.id === parsed.data.cityId);
+    if (!city) {
+      res.status(404).json({ error: 'Ville de départ associée introuvable.' });
+      return;
+    }
+    const normalizedName = normalizeLibraryText(parsed.data.name);
+    if (normalizedName.length < 2) {
+      res.status(400).json({ error: 'Le nom du point de rencontre est trop court.' });
+      return;
+    }
+    const normalizedKey = buildMeetingPointNormalizedKey(city.id, parsed.data.name);
+    if (
+      db.meetingPointsLibrary.some(
+        (m) => m.id !== mp.id && m.normalizedKey === normalizedKey,
+      )
+    ) {
+      res.status(409).json({
+        error: `Un point de rencontre identique existe déjà pour ${city.name}.`,
+      });
+      return;
+    }
+
+    // Update library record only; historical booking records and trip snapshots remain untouched
+    mp.cityId = city.id;
+    mp.cityName = city.name;
+    mp.name = parsed.data.name.trim();
+    mp.nameAr = (parsed.data.nameAr || '').trim();
+    mp.defaultTime = (parsed.data.defaultTime || '').trim();
+    mp.normalizedKey = normalizedKey;
+    mp.isActive = parsed.data.isActive;
+    mp.updatedAt = new Date().toISOString();
+
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'MEETING_POINT_UPDATE',
+      'meeting_point',
+      `Mise à jour du point « ${mp.name} » (${city.name}, ${mp.isActive ? 'Actif' : 'Inactif'})`,
+      mp.id,
+    );
+    await saveDatabase(db);
+
+    const supa = getSupabaseAdminClient();
+    if (supa) {
+      await supa
+        .from('departure_meeting_points')
+        .upsert({
+          id: mp.id,
+          city_id: mp.cityId,
+          city_name: mp.cityName,
+          name: mp.name,
+          name_ar: mp.nameAr || '',
+          default_time: mp.defaultTime || '',
+          normalized_key: mp.normalizedKey,
+          is_active: mp.isActive,
+          created_at: mp.createdAt,
+          updated_at: mp.updatedAt,
+        })
+        .then(() => undefined, () => undefined);
+    }
+
+    res.json({ meetingPoint: mp });
+  });
+
+  app.delete('/api/admin/departure-library/meeting-points/:id', requireAdmin, async (req, res) => {
+    const db = await getDatabase();
+    const mp = db.meetingPointsLibrary.find((m) => m.id === req.params.id);
+    if (!mp) {
+      res.status(404).json({ error: 'Point de rencontre introuvable.' });
+      return;
+    }
+    const usage = computeLibraryUsageSummary(
+      db.departureCitiesLibrary,
+      db.meetingPointsLibrary,
+      db.trips || [],
+      db.bookings || [],
+    );
+    if (
+      (usage.meetingPointTripsCount[mp.id] || 0) > 0 ||
+      (usage.meetingPointBookingsCount[mp.id] || 0) > 0
+    ) {
+      res.status(409).json({
+        error:
+          'Ce point de rencontre est associé à des séjours ou réservations existants. Désactivez-le plutôt que de le supprimer.',
+        inUse: true,
+      });
+      return;
+    }
+
+    db.meetingPointsLibrary = db.meetingPointsLibrary.filter((m) => m.id !== mp.id);
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'MEETING_POINT_DELETE',
+      'meeting_point',
+      `Suppression du point inutilisé « ${mp.name} » (${mp.cityName})`,
+      mp.id,
+    );
+    await saveDatabase(db);
+
+    const supa = getSupabaseAdminClient();
+    if (supa) {
+      await supa
+        .from('departure_meeting_points')
+        .delete()
+        .eq('id', mp.id)
+        .then(() => undefined, () => undefined);
+    }
+
+    res.json({ ok: true });
   });
 
   // --- TRIPS CRUD ---
@@ -690,10 +1152,11 @@ async function startServer() {
       return;
     }
     const db = await getDatabase();
-    if (db.trips.some((t) => t.slug === parsed.data.slug)) {
-      res.status(409).json({ error: 'Un séjour avec ce slug URL existe déjà.' });
-      return;
-    }
+    const generatedSlug = generateUniqueTripSlug(
+      parsed.data.titleFr || parsed.data.slug || '',
+      db.trips.map((t) => t.slug),
+      parsed.data.destinationSlug || 'sejour',
+    );
     const now = new Date().toISOString();
     const syncedDest =
       parsed.data.destinationsList && parsed.data.destinationsList.length > 0
@@ -704,11 +1167,19 @@ async function startServer() {
           )
         : null;
     const computedNextDep = parsed.data.departureSchedule
-      ? computeNextDepartureDate(parsed.data.departureSchedule) || parsed.data.nextDepartureDate || ''
+      ? computeNextDepartureDate(parsed.data.departureSchedule)
       : parsed.data.nextDepartureDate || '';
+    const syncedPricing = syncPricingWithPackages(
+      parsed.data.startingPrice,
+      parsed.data.previousPrice,
+      parsed.data.pricingOptions,
+    );
 
     const newTrip: Trip = {
       ...parsed.data,
+      ...syncedPricing,
+      slug: generatedSlug,
+      hasBeenPublished: parsed.data.status === 'published',
       destinationSlug: syncedDest ? syncedDest.destinationSlug : parsed.data.destinationSlug,
       destinationsList: syncedDest ? syncedDest.destinationsList : parsed.data.destinationsList,
       locationLabelFr: syncedDest ? syncedDest.locationLabelFr : parsed.data.locationLabelFr,
@@ -729,7 +1200,7 @@ async function startServer() {
       req.adminUser!.email,
       'TRIP_CREATE',
       'trip',
-      `Création du séjour « ${newTrip.titleFr} »`,
+      `Création du séjour « ${newTrip.titleFr || newTrip.slug} » (${newTrip.status})`,
       newTrip.id,
     );
     await saveDatabase(db);
@@ -751,11 +1222,21 @@ async function startServer() {
       res.status(404).json({ error: 'Séjour introuvable.' });
       return;
     }
-    if (db.trips.some((t) => t.slug === parsed.data.slug && t.id !== req.params.id)) {
-      res.status(409).json({ error: 'Ce slug est déjà utilisé par un autre séjour.' });
-      return;
-    }
     const existing = db.trips[idx];
+    const isSlugLocked =
+      existing.status === 'published' || Boolean(existing.hasBeenPublished);
+    const otherSlugs = db.trips
+      .filter((t) => t.id !== existing.id)
+      .map((t) => t.slug);
+    const finalSlug =
+      isSlugLocked && existing.slug
+        ? existing.slug
+        : generateUniqueTripSlug(
+            parsed.data.titleFr || parsed.data.slug || existing.slug || '',
+            otherSlugs,
+            parsed.data.destinationSlug || existing.destinationSlug || 'sejour',
+          );
+
     const syncedDest =
       parsed.data.destinationsList && parsed.data.destinationsList.length > 0
         ? syncTripDestinationFields(
@@ -765,12 +1246,20 @@ async function startServer() {
           )
         : null;
     const computedNextDep = parsed.data.departureSchedule
-      ? computeNextDepartureDate(parsed.data.departureSchedule) || parsed.data.nextDepartureDate || ''
+      ? computeNextDepartureDate(parsed.data.departureSchedule)
       : parsed.data.nextDepartureDate || '';
+    const syncedPricing = syncPricingWithPackages(
+      parsed.data.startingPrice,
+      parsed.data.previousPrice,
+      parsed.data.pricingOptions,
+    );
 
     const updated: Trip = {
       ...existing,
       ...parsed.data,
+      ...syncedPricing,
+      slug: finalSlug,
+      hasBeenPublished: isSlugLocked || parsed.data.status === 'published',
       destinationSlug: syncedDest ? syncedDest.destinationSlug : parsed.data.destinationSlug,
       destinationsList: syncedDest ? syncedDest.destinationsList : parsed.data.destinationsList,
       locationLabelFr: syncedDest ? syncedDest.locationLabelFr : parsed.data.locationLabelFr,
@@ -788,7 +1277,7 @@ async function startServer() {
       req.adminUser!.email,
       'TRIP_UPDATE',
       'trip',
-      `Modification du séjour « ${updated.titleFr} » (${updated.status})`,
+      `Modification du séjour « ${updated.titleFr || updated.slug} » (${updated.status})`,
       updated.id,
     );
     await saveDatabase(db);
@@ -802,16 +1291,42 @@ async function startServer() {
       res.status(404).json({ error: 'Séjour introuvable.' });
       return;
     }
-    const suffix = crypto.randomBytes(2).toString('hex');
+
     const now = new Date().toISOString();
+    const cloned = JSON.parse(JSON.stringify(source)) as Trip;
+    const copyTitleFr = cloned.titleFr ? `${cloned.titleFr} (Copie)` : 'Nouveau séjour (Copie)';
+    const copySlug = generateUniqueTripSlug(
+      copyTitleFr,
+      db.trips.map((t) => t.slug),
+      `${source.slug}-copie`,
+    );
+    const recomputedUpcoming = cloned.departureSchedule
+      ? getScheduledDepartureOccurrences(
+          {
+            departureSchedule: cloned.departureSchedule,
+            upcomingDates: [],
+            departureFrequencyFr: cloned.departureFrequencyFr,
+            departureFrequencyAr: cloned.departureFrequencyAr,
+            isAvailable: true,
+          },
+          { horizonDays: 180, maxOccurrences: 12 },
+        )
+      : [];
+
     const copy: Trip = {
-      ...JSON.parse(JSON.stringify(source)),
+      ...cloned,
       id: crypto.randomUUID(),
-      slug: `${source.slug}-${suffix}`,
-      titleFr: `${source.titleFr} (Copie)`,
-      titleAr: `${source.titleAr} (نسخة)`,
+      slug: copySlug,
+      titleFr: copyTitleFr,
+      titleAr: cloned.titleAr ? `${cloned.titleAr} (نسخة)` : 'رحلة جديدة (نسخة)',
       status: 'draft',
+      hasBeenPublished: false,
+      isFeatured: false,
       viewCount: 0,
+      nextDepartureDate: cloned.departureSchedule
+        ? computeNextDepartureDate(cloned.departureSchedule)
+        : '',
+      upcomingDates: recomputedUpcoming,
       createdAt: now,
       updatedAt: now,
     };
@@ -821,7 +1336,7 @@ async function startServer() {
       req.adminUser!.email,
       'TRIP_DUPLICATE',
       'trip',
-      `Duplication de « ${source.titleFr} »`,
+      `Duplication de « ${source.titleFr || source.slug} » vers brouillon « ${copy.slug} »`,
       copy.id,
     );
     await saveDatabase(db);
@@ -1158,21 +1673,39 @@ async function startServer() {
       return;
     }
     const db = await getDatabase();
-    const sanitizedCities = Array.isArray(body.departureCities)
+    const sanitizedCities: string[] = Array.isArray(body.departureCities)
       ? Array.from(
-          new Set(
+          new Set<string>(
             body.departureCities
               .map((c: unknown) => (typeof c === 'string' ? c.trim() : ''))
-              .filter(Boolean),
+              .filter((c: string): c is string => Boolean(c)),
           ),
         )
-      : db.settings.departureCities;
+      : db.settings.departureCities || [];
     db.settings = {
       ...db.settings,
       ...body,
       departureCities: sanitizedCities,
       updatedAt: new Date().toISOString(),
     };
+    const existingCityNorms = new Set(db.departureCitiesLibrary.map((c) => c.normalizedName));
+    const nowCityIso = new Date().toISOString();
+    for (const rawName of sanitizedCities) {
+      const norm = normalizeLibraryText(rawName);
+      if (norm && !existingCityNorms.has(norm)) {
+        existingCityNorms.add(norm);
+        db.departureCitiesLibrary.push({
+          id: `city-${crypto.randomUUID().slice(0, 8)}`,
+          name: rawName,
+          nameAr: '',
+          normalizedName: norm,
+          isActive: true,
+          sortOrder: db.departureCitiesLibrary.length,
+          createdAt: nowCityIso,
+          updatedAt: nowCityIso,
+        });
+      }
+    }
     await appendActivityLog(
       db,
       req.adminUser!.email,
@@ -1186,14 +1719,49 @@ async function startServer() {
 
   app.put('/api/admin/homepage', requireAdmin, async (req, res) => {
     const body = req.body || {};
-    if (hasInvalidOptionalUrl([body.heroImageUrl])) {
-      res.status(400).json({ error: 'URL de l’image principale invalide.' });
+    const incomingHero = body.hero && typeof body.hero === 'object' ? body.hero : null;
+    if (
+      hasInvalidOptionalUrl([
+        body.heroImageUrl,
+        incomingHero?.heroImageUrl,
+        incomingHero?.mobileHeroImageUrl,
+        incomingHero?.mobileHeroPreviousImageUrl,
+      ])
+    ) {
+      res.status(400).json({ error: 'URL de l’image principale ou mobile invalide.' });
       return;
     }
     const db = await getDatabase();
+    const clampFocal = (val: unknown, fallback: number): number => {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.max(0, Math.min(100, Math.round(n)));
+    };
+    const prevHero = db.homepage.hero;
+    const nextHero = incomingHero ? { ...prevHero, ...incomingHero } : { ...prevHero };
+    if (incomingHero && typeof incomingHero.mobileHeroImageUrl === 'string') {
+      const trimmedNext = incomingHero.mobileHeroImageUrl.trim();
+      const prevMobile = (prevHero.mobileHeroImageUrl || '').trim();
+      if (trimmedNext && prevMobile && trimmedNext !== prevMobile && !incomingHero.mobileHeroPreviousImageUrl) {
+        nextHero.mobileHeroPreviousImageUrl = prevMobile;
+      }
+      nextHero.mobileHeroImageUrl = trimmedNext;
+    }
+    if (incomingHero && typeof incomingHero.mobileHeroPreviousImageUrl === 'string') {
+      nextHero.mobileHeroPreviousImageUrl = incomingHero.mobileHeroPreviousImageUrl.trim();
+    }
+    nextHero.mobileHeroPositionX = clampFocal(
+      incomingHero?.mobileHeroPositionX,
+      typeof prevHero.mobileHeroPositionX === 'number' ? prevHero.mobileHeroPositionX : 50,
+    );
+    nextHero.mobileHeroPositionY = clampFocal(
+      incomingHero?.mobileHeroPositionY,
+      typeof prevHero.mobileHeroPositionY === 'number' ? prevHero.mobileHeroPositionY : 50,
+    );
     db.homepage = {
       ...db.homepage,
       ...body,
+      hero: nextHero,
     };
     await appendActivityLog(
       db,
@@ -1788,15 +2356,24 @@ async function startServer() {
           next();
           return;
         }
-        const code = result.code.replace(
-          'transport.connect(createHMRHandler(handleMessage));',
-          '/* HMR disabled in preview */',
-        );
+        const code = result.code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR disabled in preview */',
+          )
+          .replace(
+            'this.transport.send(payload).catch((err) => {\n\t\t\tthis.logger.error(err);\n\t\t});',
+            'this.transport.send(payload).catch((err) => {\n\t\t\tif (!(err instanceof SendBeforeConnectError)) this.logger.error(err);\n\t\t});',
+          );
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
         res.send(code);
       } catch {
         next();
       }
+    });
+    app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.send('export default function registerDevSW() {}\n');
     });
     app.use(vite.middlewares);
   } else {

@@ -45,17 +45,17 @@ export const ACCOMMODATION_TYPE_OPTIONS: Array<{
   },
   {
     value: 'camp_touristique',
-    labelFr: 'Camp touristique',
-    labelAr: 'مخيم سياحي',
-    headingFr: 'Hébergement en camp touristique',
-    headingAr: 'الإقامة في مخيم سياحي',
+    labelFr: 'Camp du désert / touristique',
+    labelAr: 'مخيم صحراوي / سياحي',
+    headingFr: 'Hébergement en camp du désert',
+    headingAr: 'الإقامة في مخيم صحراوي',
   },
   {
     value: 'bivouac',
     labelFr: 'Bivouac',
-    labelAr: 'مخيم صحراوي (بيفواك)',
+    labelAr: 'بيفواك (مخيم خيام)',
     headingFr: 'Hébergement en bivouac',
-    headingAr: 'الإقامة في مخيم صحراوي',
+    headingAr: 'الإقامة في بيفواك',
   },
   {
     value: 'bungalow',
@@ -77,6 +77,13 @@ export const ACCOMMODATION_TYPE_OPTIONS: Array<{
     labelAr: 'نُزل سياحي',
     headingFr: 'Hébergement en auberge',
     headingAr: 'الإقامة في نُزل سياحي',
+  },
+  {
+    value: 'multiple',
+    labelFr: 'Plusieurs types d’hébergement',
+    labelAr: 'عدة أنواع من الإقامة',
+    headingFr: 'Hébergements multiples',
+    headingAr: 'إقامات متعددة',
   },
   {
     value: 'autre',
@@ -250,6 +257,12 @@ export function getAccommodationTypeLabel(
       (lang === 'ar' ? acc.customTypeFr : acc.customTypeAr)?.trim() ||
       ''
     );
+  }
+  if (acc.type === 'multiple') {
+    const custom =
+      (lang === 'ar' ? acc.customTypeAr : acc.customTypeFr)?.trim() ||
+      (lang === 'ar' ? acc.customTypeFr : acc.customTypeAr)?.trim();
+    if (custom) return custom;
   }
   const found = ACCOMMODATION_TYPE_OPTIONS.find((opt) => opt.value === acc.type);
   return found ? (lang === 'ar' ? found.labelAr : found.labelFr) : '';

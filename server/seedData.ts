@@ -2,6 +2,7 @@ import type {
   ActivityLog,
   AdminUserRecord,
   BookingRequest,
+  DepartureCityRecord,
   Destination,
   EmailTemplatesConfig,
   FaqItem,
@@ -12,6 +13,7 @@ import type {
   ImageOptimizationSettings,
   LegalPage,
   MediaAsset,
+  MeetingPointRecord,
   PrivateTripRequest,
   SiteAnalytics,
   SiteSettings,
@@ -20,6 +22,10 @@ import type {
   Trip,
   TripCategory,
 } from '../src/types/smartorga.ts';
+import {
+  createInitialDepartureCitiesSeed,
+  createInitialMeetingPointsSeed,
+} from '../src/lib/departureLibrary.ts';
 
 export const IMG_IMLIL = '/src/assets/images/hero_imlil_agafay_1796692158384.jpg';
 export const IMG_OUZOUD = '/src/assets/images/trip_ouzoud_waterfalls_1796692159827.jpg';
@@ -48,12 +54,60 @@ export interface PersistentDatabase {
   legalPages: LegalPage[];
   bookings: BookingRequest[];
   privateRequests: PrivateTripRequest[];
+  departureCitiesLibrary: DepartureCityRecord[];
+  meetingPointsLibrary: MeetingPointRecord[];
   activityLogs: ActivityLog[];
+  featuredSectionSeeded?: boolean;
   adminAuth?: {
     email: string;
     passwordHash: string;
     salt: string;
     createdAt: string;
+  };
+}
+
+export function createDefaultFeaturedSection(trips: Trip[]): HomepageTravelSection {
+  const now = new Date().toISOString();
+  const bySlug = (slug: string) => trips.find((t) => t.slug === slug)?.id;
+  const activePublishedIds = trips
+    .filter((t) => t.status === 'published' && t.isAvailable !== false)
+    .map((t) => t.id);
+
+  const featuredIds = [
+    bySlug('voyage-merzouga-desert-aventure'),
+    bySlug('excursion-marrakech-imlil-agafay'),
+    bySlug('grand-nord-tanger-belyounech-chefchaouen'),
+    bySlug('dakhla-la-dune-blanche'),
+    bySlug('voyage-ouzoud-marrakech-beni-mellal'),
+  ].filter((id): id is string => Boolean(id && activePublishedIds.includes(id)));
+
+  return {
+    id: 'sec-featured-trips',
+    slug: 'voyages-a-la-une',
+    titleFr: 'Voyages à la une',
+    titleAr: 'رحلات مميزة في الواجهة',
+    subtitleFr:
+      'Une sélection de nos séjours phares, plébiscités pour leurs itinéraires d’exception et leur excellent rapport qualité-prix.',
+    subtitleAr:
+      'مجموعة مختارة من أبرز رحلاتنا المفضلة بمسارات استثنائية وأفضل قيمة مقابل السعر.',
+    isActive: true,
+    sortOrder: 1,
+    sortMode: 'manual',
+    maxVisible: 8,
+    showViewAll: true,
+    viewAllLabelFr: 'Voir tous les voyages',
+    viewAllLabelAr: 'عرض جميع الرحلات',
+    viewAllHref: '/sejours',
+    scrollDirection: 'ltr',
+    autoplayEnabled: true,
+    autoplaySpeed: 4200,
+    cardImageFit: 'auto',
+    presentation: 'featured_highlight',
+    backgroundColor: '#FBF4E8',
+    tripIds: featuredIds.length > 0 ? featuredIds : activePublishedIds.slice(0, 5),
+    viewCount: 0,
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
@@ -84,6 +138,7 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
   ].filter(Boolean) as string[];
 
   return [
+    createDefaultFeaturedSection(trips),
     {
       id: 'sec-weekly-trips',
       slug: 'voyages-de-la-semaine',
@@ -92,7 +147,7 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       subtitleFr: 'Départs garantis chaque vendredi depuis Casablanca et Rabat avec transport climatisé et hébergement sélectionné.',
       subtitleAr: 'انطلاقات مضمونة كل يوم جمعة من الدار البيضاء والرباط مع نقل سياحي مريح وإقامة مختارة.',
       isActive: true,
-      sortOrder: 1,
+      sortOrder: 2,
       sortMode: 'manual',
       maxVisible: 8,
       showViewAll: true,
@@ -103,6 +158,8 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       autoplayEnabled: true,
       autoplaySpeed: 4200,
       cardImageFit: 'auto',
+      presentation: 'standard',
+      backgroundColor: '',
       tripIds: weeklyIds.length > 0 ? weeklyIds : allIds.slice(0, 4),
       viewCount: 184,
       createdAt: now,
@@ -116,7 +173,7 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       subtitleFr: 'Merzouga, Ouarzazate, Dakhla et nuits étoilées en bivouac supérieur.',
       subtitleAr: 'مرزوكة، ورزازات، الداخلة وليالي ساحرة تحت النجوم في مخيمات مجهزة.',
       isActive: true,
-      sortOrder: 2,
+      sortOrder: 3,
       sortMode: 'manual',
       maxVisible: 8,
       showViewAll: true,
@@ -127,6 +184,8 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       autoplayEnabled: true,
       autoplaySpeed: 4600,
       cardImageFit: 'auto',
+      presentation: 'standard',
+      backgroundColor: '',
       tripIds: desertIds.length > 0 ? desertIds : allIds.slice(0, 4),
       viewCount: 142,
       createdAt: now,
@@ -140,7 +199,7 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       subtitleFr: 'Profitez de nos tarifs promotionnels sur les séjours les plus appréciés de la saison.',
       subtitleAr: 'استفد من أسعارنا التفضيلية على أكثر الرحلات طلباً هذا الموسم.',
       isActive: true,
-      sortOrder: 3,
+      sortOrder: 4,
       sortMode: 'price_asc',
       maxVisible: 6,
       showViewAll: true,
@@ -151,6 +210,8 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       autoplayEnabled: false,
       autoplaySpeed: 4500,
       cardImageFit: 'auto',
+      presentation: 'standard',
+      backgroundColor: '',
       tripIds: offersIds.length > 0 ? offersIds : allIds,
       viewCount: 119,
       createdAt: now,
@@ -356,6 +417,10 @@ export function createInitialSeedData(): PersistentDatabase {
         'dakhla-la-dune-blanche',
       ],
       heroImageUrl: IMG_IMLIL,
+      mobileHeroImageUrl: IMG_IMLIL,
+      mobileHeroPreviousImageUrl: '',
+      mobileHeroPositionX: 50,
+      mobileHeroPositionY: 50,
     },
     trustStats: [
       { id: 'stat-1', value: '4 500+', labelFr: 'Voyageurs ravis', labelAr: 'مسافر سعيد' },
@@ -1791,6 +1856,7 @@ export function createInitialSeedData(): PersistentDatabase {
     homepage,
     headerNav: createDefaultHeaderNav(),
     travelSections: createDefaultTravelSections(enrichedTrips),
+    featuredSectionSeeded: true,
     emailTemplates: createDefaultEmailTemplates(),
     imageOptimization: createDefaultImageOptimization(),
     adminUsers: createDefaultAdminUsers(settings.contactEmail),
@@ -1806,6 +1872,8 @@ export function createInitialSeedData(): PersistentDatabase {
     legalPages,
     bookings: [],
     privateRequests: [],
+    departureCitiesLibrary: createInitialDepartureCitiesSeed(nowIso),
+    meetingPointsLibrary: createInitialMeetingPointsSeed(nowIso),
     activityLogs: [
       {
         id: 'log-init',

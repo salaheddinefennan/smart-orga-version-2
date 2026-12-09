@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Compass } from 'lucide-react';
 
 interface SmartImageProps {
   src?: string;
   alt: string;
   className?: string;
+  style?: React.CSSProperties;
   priority?: boolean;
   sizes?: string;
   fallbackTitle?: string;
@@ -14,11 +15,16 @@ export const SmartImage: React.FC<SmartImageProps> = ({
   src,
   alt,
   className = 'w-full h-full object-cover',
+  style,
   priority = false,
   sizes = '(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw',
   fallbackTitle,
 }) => {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -40,11 +46,13 @@ export const SmartImage: React.FC<SmartImageProps> = ({
       src={src}
       alt={alt}
       sizes={sizes}
+      draggable={false}
       loading={priority ? 'eager' : 'lazy'}
       decoding={priority ? 'sync' : 'async'}
       fetchPriority={priority ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
+      style={style}
       className={className}
     />
   );

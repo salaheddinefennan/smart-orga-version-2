@@ -41,7 +41,7 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80">
+    <header className="sticky top-0 z-40 bg-white md:bg-white/95 md:backdrop-blur border-b border-slate-200/80">
       {/* Configurable Top Info Bar (Desktop only to honor mobile <=15% sticky height cap) */}
       {settings && showTopBar && (
         <div className="hidden lg:block bg-slate-50 border-b border-slate-200/70">
@@ -86,7 +86,7 @@ export const Header: React.FC = () => {
       )}
 
       {/* Main 3-Zone Navigation Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-6">
         {/* Zone 1: Brand Wordmark */}
         <Link
           to="/"
@@ -94,7 +94,7 @@ export const Header: React.FC = () => {
           className="inline-flex items-center shrink-0 focus-visible:rounded-lg"
           aria-label="Smart Orga — Accueil"
         >
-          <BrandLogo logoUrl={settings?.logoUrl} companyName={settings?.companyName} className="h-9" />
+          <BrandLogo logoUrl={settings?.logoUrl} companyName={settings?.companyName} className="h-8 md:h-9" />
         </Link>
 
         {/* Zone 2: Clean Single-Line Nav Links */}
@@ -141,10 +141,10 @@ export const Header: React.FC = () => {
         </nav>
 
         {/* Zone 3: Language Selector + Mobile Menu Toggle */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 md:gap-2.5 shrink-0">
           {showLangSwitcher && (
             <div
-              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-white md:bg-slate-50 p-0.5"
               role="group"
               aria-label="Langue"
             >
@@ -152,9 +152,9 @@ export const Header: React.FC = () => {
                 type="button"
                 onClick={() => setLang('fr')}
                 aria-pressed={lang === 'fr'}
-                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-2 md:px-2.5 py-1 md:py-1.5 text-[11px] md:text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   lang === 'fr'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-slate-100 md:bg-white text-slate-900 shadow-2xs md:shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -164,9 +164,9 @@ export const Header: React.FC = () => {
                 type="button"
                 onClick={() => setLang('ar')}
                 aria-pressed={lang === 'ar'}
-                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-2 md:px-2.5 py-1 md:py-1.5 text-[11px] md:text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   lang === 'ar'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-slate-100 md:bg-white text-slate-900 shadow-2xs md:shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -180,7 +180,7 @@ export const Header: React.FC = () => {
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-expanded={mobileOpen}
             aria-label={mobileOpen ? t.nav.close : t.nav.menu}
-            className="md:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-slate-800 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>

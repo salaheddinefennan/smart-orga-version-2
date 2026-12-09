@@ -50,6 +50,8 @@ export const bookingRequestSchema = z.object({
     .max(120)
     .refine(isValidNonPastBookingDate, 'Date de départ invalide ou passée'),
   departureCity: z.string().trim().min(2, 'Ville de départ requise').max(80),
+  meetingPointId: z.string().trim().max(120).optional(),
+  meetingPointName: z.string().trim().max(160).optional(),
   travelersCount: z.coerce.number().int().min(1).max(100),
   pricingOptionId: z.string().max(120).optional(),
   notes: z.string().trim().max(1000).optional().default(''),
@@ -121,6 +123,7 @@ const accommodationTypeEnum = z.enum([
   'bungalow',
   'villa',
   'auberge',
+  'multiple',
   'autre',
 ]);
 
@@ -141,13 +144,28 @@ const isoDateOptionalSchema = z
   .optional()
   .default('');
 
+const optionalNullableIsoDateSchema = z
+  .union([
+    z
+      .string()
+      .max(30)
+      .regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Format de date attendu : AAAA-MM-JJ'),
+    z.null(),
+  ])
+  .optional()
+  .transform((val) => {
+    if (typeof val !== 'string') return null;
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  });
+
 const weekdayKeyEnum = z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 
 const tripDestinationStopSchema = z.object({
   id: z.string().min(1).max(80),
   slug: z.string().max(80).optional(),
-  nameFr: z.string().trim().min(1).max(160),
-  nameAr: z.string().trim().min(1).max(160),
+  nameFr: z.string().trim().max(160).default(''),
+  nameAr: z.string().trim().max(160).default(''),
   isPrimary: z.boolean().default(false),
   sortOrder: z.coerce.number().int().min(0).max(99).default(0),
 });
@@ -162,37 +180,17 @@ const departureScheduleSchema = z
       .optional()
       .default([]),
     weekdays: z.array(weekdayKeyEnum).max(7).optional().default([]),
-    startDate: isoDateOptionalSchema,
-    endDate: isoDateOptionalSchema,
+    startDate: optionalNullableIsoDateSchema,
+    endDate: optionalNullableIsoDateSchema,
+    isPaused: z.boolean().optional().default(false),
   })
   .superRefine((sched, ctx) => {
-    if (sched.mode === 'single_date' && !sched.specificDate) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['specificDate'],
-        message: 'Veuillez sélectionner une date de départ précise.',
-      });
-    }
-    if (sched.mode === 'multiple_dates' && (!sched.specificDates || sched.specificDates.length === 0)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['specificDates'],
-        message: 'Veuillez ajouter au moins une date de départ.',
-      });
-    }
     if (sched.mode === 'recurring_weekly') {
-      if (!sched.weekdays || sched.weekdays.length === 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['weekdays'],
-          message: 'Veuillez sélectionner au moins un jour de la semaine.',
-        });
-      }
       if (sched.startDate && sched.endDate && sched.endDate < sched.startDate) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['endDate'],
-          message: 'La date de fin doit être postérieure à la date de début.',
+          message: 'La date de fin doit être postérieure ou égale à la date de début.',
         });
       }
     }
@@ -203,34 +201,51 @@ export const tripPayloadSchema = z
     slug: z
       .string()
       .trim()
-      .min(2)
       .max(120)
-      .regex(/^[a-z0-9-]+$/, 'Le slug ne doit contenir que des lettres minuscules, chiffres et tirets'),
+      .optional()
+      .default(''),
     categorySlug: z.string().min(1).max(80),
     destinationSlug: z.string().min(1).max(80),
     destinationsList: z.array(tripDestinationStopSchema).max(30).optional(),
     regionKey: z.enum(['north', 'south', 'atlas', 'desert', 'abroad']),
     status: z.enum(['draft', 'published']),
+    hasBeenPublished: z.boolean().optional(),
     isFeatured: z.boolean(),
     isPopular: z.boolean(),
-    titleFr: z.string().trim().min(3).max(200),
-    titleAr: z.string().trim().min(3).max(200),
-    locationLabelFr: z.string().trim().min(2).max(240),
-    locationLabelAr: z.string().trim().min(2).max(240),
-    shortDescriptionFr: z.string().trim().min(3).max(500),
-    shortDescriptionAr: z.string().trim().min(3).max(500),
+    titleFr: z.string().trim().max(200).default(''),
+    titleAr: z.string().trim().max(200).default(''),
+    locationLabelFr: z.string().trim().max(240).default(''),
+    locationLabelAr: z.string().trim().max(240).default(''),
+    shortDescriptionFr: z.string().trim().max(500).default(''),
+    shortDescriptionAr: z.string().trim().max(500).default(''),
     fullDescriptionFr: z.string().max(25000).optional().default(''),
     fullDescriptionAr: z.string().max(25000).optional().default(''),
     durationDays: z.coerce.number().int().min(1).max(90).nullable().optional(),
     durationNights: z.coerce.number().int().min(0).max(90).nullable().optional(),
     durationAutoGenerate: z.boolean().optional(),
-    durationFr: z.string().trim().min(2).max(80),
-    durationAr: z.string().trim().min(2).max(80),
-    departureFrequencyFr: z.string().trim().min(2).max(120),
-    departureFrequencyAr: z.string().trim().min(2).max(120),
+    durationFr: z.string().trim().max(80).default(''),
+    durationAr: z.string().trim().max(80).default(''),
+    departureFrequencyFr: z.string().trim().max(120).default(''),
+    departureFrequencyAr: z.string().trim().max(120).default(''),
     departureSchedule: departureScheduleSchema.optional(),
     upcomingDates: z.array(z.string().max(80)).default([]),
-    departureCities: z.array(z.string().max(60)).min(1),
+    departureCities: z.array(z.string().max(60)).default([]),
+    meetingPointAssignments: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(80),
+          meetingPointId: z.string().max(80).optional(),
+          cityId: z.string().max(80).optional(),
+          cityName: z.string().trim().min(1).max(80),
+          meetingPointName: z.string().trim().min(1).max(160),
+          meetingPointNameAr: z.string().trim().max(160).optional().default(''),
+          meetingTime: z.string().trim().max(40).optional().default(''),
+        }),
+      )
+      .max(60)
+      .optional()
+      .default([]),
+    meetingPointsAutoSync: z.boolean().optional(),
     meetingPointsFr: z.string().max(1500).optional().default(''),
     meetingPointsAr: z.string().max(1500).optional().default(''),
     groupSizeLabelFr: z.string().max(80).default('1 à 45 personnes'),
@@ -313,14 +328,14 @@ export const tripPayloadSchema = z
     specialOfferAr: z.string().max(300).optional().default(''),
     coverImageUrl: z
       .string()
-      .min(1)
       .max(600)
-      .refine(isSafeHttpOrRelativeUrl, 'URL d’image principale invalide'),
+      .refine((u) => !u || isSafeHttpOrRelativeUrl(u), 'URL d’image principale invalide')
+      .default(''),
     thumbnailUrl: z
       .string()
-      .min(1)
       .max(600)
-      .refine(isSafeHttpOrRelativeUrl, 'URL de miniature invalide'),
+      .refine((u) => !u || isSafeHttpOrRelativeUrl(u), 'URL de miniature invalide')
+      .default(''),
     gallery: z.array(galleryImageSchema).default([]),
     whatsappSlot: z.enum(['primary', 'secondary']).default('primary'),
     seoTitleFr: z.string().max(160).optional().default(''),
@@ -350,7 +365,77 @@ export const tripPayloadSchema = z
         message: 'Le nombre de nuits ne peut pas dépasser le nombre de jours.',
       });
     }
+
+    if (trip.status === 'published') {
+      if (trip.titleFr.length < 3) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['titleFr'], message: 'Le titre en français (3+ car.) est obligatoire pour publier.' });
+      }
+      if (trip.titleAr.length < 3) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['titleAr'], message: 'Le titre en arabe (3+ car.) est obligatoire pour publier.' });
+      }
+      if (trip.shortDescriptionFr.length < 3) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['shortDescriptionFr'], message: 'La description courte FR est obligatoire pour publier.' });
+      }
+      if (trip.shortDescriptionAr.length < 3) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['shortDescriptionAr'], message: 'La description courte AR est obligatoire pour publier.' });
+      }
+      if (trip.locationLabelFr.length < 2) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['locationLabelFr'], message: 'Au moins une destination FR est obligatoire pour publier.' });
+      }
+      if (trip.locationLabelAr.length < 2) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['locationLabelAr'], message: 'Au moins une destination AR est obligatoire pour publier.' });
+      }
+      if (trip.durationFr.length < 2) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['durationFr'], message: 'La durée FR est obligatoire pour publier.' });
+      }
+      if (trip.durationAr.length < 2) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['durationAr'], message: 'La durée AR est obligatoire pour publier.' });
+      }
+      if (trip.departureFrequencyFr.length < 2) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departureFrequencyFr'], message: 'Le libellé de fréquence FR est obligatoire pour publier.' });
+      }
+      if (trip.departureFrequencyAr.length < 2) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departureFrequencyAr'], message: 'Le libellé de fréquence AR est obligatoire pour publier.' });
+      }
+      if (!trip.coverImageUrl || !trip.thumbnailUrl) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['coverImageUrl'], message: 'L’image de couverture est obligatoire pour publier.' });
+      }
+      if (trip.departureCities.length === 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departureCities'], message: 'Sélectionnez au moins une ville de départ pour publier.' });
+      }
+      if (trip.departureSchedule) {
+        const sched = trip.departureSchedule;
+        if (sched.mode === 'single_date' && !sched.specificDate) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departureSchedule'], message: 'Sélectionnez une date de départ précise pour publier.' });
+        }
+        if (sched.mode === 'multiple_dates' && (!sched.specificDates || sched.specificDates.length === 0)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departureSchedule'], message: 'Ajoutez au moins une date de départ pour publier.' });
+        }
+        if (sched.mode === 'recurring_weekly' && (!sched.weekdays || sched.weekdays.length === 0)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departureSchedule'], message: 'Sélectionnez au moins un jour de départ hebdomadaire pour publier.' });
+        }
+      }
+      if (trip.pricingOptions.some((o) => !o.labelFr.trim() || !o.labelAr.trim())) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['pricingOptions'], message: 'Chaque formule tarifaire doit avoir un nom en français et en arabe.' });
+      }
+    }
   });
+
+export const departureCityPayloadSchema = z.object({
+  name: z.string().trim().min(2, 'Nom de ville requis (min. 2 caractères)').max(80),
+  nameAr: z.string().trim().max(80).optional().default(''),
+  isActive: z.boolean().optional().default(true),
+  upsertIfExists: z.boolean().optional().default(false),
+});
+
+export const meetingPointPayloadSchema = z.object({
+  cityId: z.string().trim().min(1, 'Ville de départ requise').max(80),
+  name: z.string().trim().min(2, 'Nom du point de rencontre requis (min. 2 caractères)').max(160),
+  nameAr: z.string().trim().max(160).optional().default(''),
+  defaultTime: z.string().trim().max(40).optional().default(''),
+  isActive: z.boolean().optional().default(true),
+  upsertIfExists: z.boolean().optional().default(false),
+});
 
 export const travelSectionPayloadSchema = z.object({
   slug: z
@@ -383,7 +468,17 @@ export const travelSectionPayloadSchema = z.object({
   autoplayEnabled: z.boolean().default(true),
   autoplaySpeed: z.coerce.number().int().min(1500).max(15000).default(4200),
   cardImageFit: z.enum(['auto', 'cover', 'contain']).default('auto'),
-  tripIds: z.array(z.string().min(1).max(120)).max(60).default([]),
+  presentation: z.enum(['standard', 'featured_highlight']).optional().default('standard'),
+  backgroundColor: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === '' || /^#[0-9a-fA-F]{6}$/.test(v),
+      'Couleur hexadécimale invalide (ex : #FBF4E8)',
+    )
+    .optional()
+    .default(''),
+  tripIds: z.array(z.string().min(1).max(120)).max(500).default([]),
 });
 
 export const emailTemplateItemSchema = z.object({

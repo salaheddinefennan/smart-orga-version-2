@@ -17,8 +17,15 @@ import {
 import { SmartImage } from '../components/SmartImage';
 import { TravelSectionCarousel } from '../components/TravelSectionCarousel';
 import { useSite } from '../context/SiteContext';
+import {
+  DEFAULT_FEATURED_SECTION_BG,
+  FEATURED_SECTION_BG_PRESETS,
+  getSafeSectionBackgroundColor,
+  isFeaturedHighlightSection,
+} from '../lib/travelSections';
 import type {
   HomepageTravelSection,
+  TravelSectionPresentation,
   TravelSectionSortMode,
   Trip,
   TripCategory,
@@ -54,6 +61,8 @@ function createBlankSection(nextOrder: number): SectionDraft {
     autoplayEnabled: true,
     autoplaySpeed: 4200,
     cardImageFit: 'auto',
+    presentation: 'standard',
+    backgroundColor: '',
     tripIds: [],
   };
 }
@@ -110,8 +119,18 @@ export const AdminTravelSectionsTab: React.FC<AdminTravelSectionsTabProps> = ({
     setPickerCategory('');
     if (sec) {
       const { id: _i, viewCount: _v, createdAt: _c, updatedAt: _u, ...rest } = sec;
+      const resolvedPresentation: TravelSectionPresentation = isFeaturedHighlightSection(sec)
+        ? 'featured_highlight'
+        : 'standard';
       setEditingId(sec.id);
-      setDraft({ ...rest, tripIds: [...rest.tripIds] });
+      setDraft({
+        ...rest,
+        presentation: resolvedPresentation,
+        backgroundColor:
+          rest.backgroundColor ||
+          (resolvedPresentation === 'featured_highlight' ? DEFAULT_FEATURED_SECTION_BG : ''),
+        tripIds: [...rest.tripIds],
+      });
     } else {
       setEditingId('new');
       setDraft(createBlankSection(sections.length + 1));
@@ -464,16 +483,24 @@ export const AdminTravelSectionsTab: React.FC<AdminTravelSectionsTabProps> = ({
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
               {isAr ? 'الحد الأقصى للبطاقات المعروضة' : 'Max de séjours affichés'}
             </label>
-            <input
-              type="number"
-              min={1}
-              max={24}
-              value={draft.maxVisible}
-              onChange={(e) =>
-                setDraft({ ...draft, maxVisible: Math.max(1, Math.min(24, Number(e.target.value) || 8)) })
-              }
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums"
-            />
+            {isFeaturedHighlightSection(draft) ? (
+              <div className="w-full rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                {isAr
+                  ? 'غير محدود (عرض جميع الرحلات المنشورة المختارة)'
+                  : 'Illimité (tous les séjours publiés sélectionnés)'}
+              </div>
+            ) : (
+              <input
+                type="number"
+                min={1}
+                max={24}
+                value={draft.maxVisible}
+                onChange={(e) =>
+                  setDraft({ ...draft, maxVisible: Math.max(1, Math.min(24, Number(e.target.value) || 8)) })
+                }
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums"
+              />
+            )}
           </div>
 
           <div>
@@ -574,6 +601,109 @@ export const AdminTravelSectionsTab: React.FC<AdminTravelSectionsTabProps> = ({
           </div>
         </div>
 
+        {/* Visual Presentation & Conditional Background Color for "Voyages à la une" */}
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isAr ? 'نمط عرض القسم' : 'Style de présentation du carrousel'}
+              </label>
+              <select
+                value={draft.presentation || 'standard'}
+                onChange={(e) => {
+                  const nextPres = e.target.value as TravelSectionPresentation;
+                  setDraft({
+                    ...draft,
+                    presentation: nextPres,
+                    backgroundColor:
+                      nextPres === 'featured_highlight'
+                        ? draft.backgroundColor || DEFAULT_FEATURED_SECTION_BG
+                        : draft.backgroundColor || '',
+                  });
+                }}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              >
+                <option value="standard">
+                  {isAr ? 'قياسي (خلفية بيضاء / رمادية)' : 'Standard (blanc / gris alterné)'}
+                </option>
+                <option value="featured_highlight">
+                  {isAr
+                    ? 'عرض مميز « رحلات في الواجهة » (خلفية دافئة)'
+                    : 'Mise en avant « Voyages à la une » (fond chaleureux)'}
+                </option>
+              </select>
+            </div>
+
+            {isFeaturedHighlightSection(draft) && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  {isAr ? 'لون خلفية القسم' : 'Couleur d’arrière-plan du carrousel'}
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label={isAr ? 'اختيار لون الخلفية' : 'Choisir la couleur de fond'}
+                    value={getSafeSectionBackgroundColor(draft.backgroundColor)}
+                    onChange={(e) =>
+                      setDraft({ ...draft, backgroundColor: e.target.value.toUpperCase() })
+                    }
+                    className="h-9 w-11 rounded-lg border border-slate-200 bg-white p-0.5 cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={draft.backgroundColor || DEFAULT_FEATURED_SECTION_BG}
+                    onChange={(e) => setDraft({ ...draft, backgroundColor: e.target.value })}
+                    placeholder="#FBF4E8"
+                    maxLength={7}
+                    className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({ ...draft, backgroundColor: DEFAULT_FEATURED_SECTION_BG })
+                    }
+                    className="text-[11px] font-semibold text-[#2D73A5] hover:underline cursor-pointer"
+                  >
+                    {isAr ? 'افتراضي' : 'Par défaut'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {isFeaturedHighlightSection(draft) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-[11px] font-semibold text-slate-500">
+                {isAr ? 'ألوان مقترحة :' : 'Nuances suggérées :'}
+              </span>
+              {FEATURED_SECTION_BG_PRESETS.map((preset) => {
+                const currentHex = getSafeSectionBackgroundColor(draft.backgroundColor);
+                const selected = currentHex === preset.hex;
+                return (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setDraft({ ...draft, backgroundColor: preset.hex })}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-[#2D73A5] bg-white text-[#2D73A5]'
+                        : 'border-slate-200 bg-white/80 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded border border-slate-300 shrink-0"
+                      style={{ backgroundColor: preset.hex }}
+                      aria-hidden="true"
+                    />
+                    <span>{isAr ? preset.labelAr : preset.labelFr}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {draft.showViewAll && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <input
@@ -654,18 +784,22 @@ export const AdminTravelSectionsTab: React.FC<AdminTravelSectionsTabProps> = ({
                           </span>
                           <span
                             className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-                              tr.status === 'published'
+                              tr.status === 'published' && tr.isAvailable !== false
                                 ? 'bg-emerald-50 text-[#119C63]'
                                 : 'bg-amber-50 text-amber-700'
                             }`}
                           >
-                            {tr.status === 'published'
+                            {tr.status !== 'published'
                               ? isAr
-                                ? 'منشور'
-                                : 'Publié'
-                              : isAr
                                 ? 'مسودة (مخفي عاماً)'
-                                : 'Brouillon (masqué)'}
+                                : 'Brouillon (masqué)'
+                              : tr.isAvailable === false
+                                ? isAr
+                                  ? 'متوقف مؤقتاً (مخفي)'
+                                  : 'Indisponible (masqué)'
+                                : isAr
+                                  ? 'منشور ونشط'
+                                  : 'Publié & actif'}
                           </span>
                         </p>
                       </div>
@@ -896,6 +1030,18 @@ export const AdminTravelSectionsTab: React.FC<AdminTravelSectionsTabProps> = ({
                           ? 'مخفي'
                           : 'Masquée'}
                     </span>
+                    {isFeaturedHighlightSection(sec) && (
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300/70 bg-[#FBF4E8] px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                        <span
+                          className="w-2.5 h-2.5 rounded-sm border border-amber-900/20"
+                          style={{
+                            backgroundColor: getSafeSectionBackgroundColor(sec.backgroundColor),
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span>{isAr ? 'عرض مميز' : 'Présentation à la une'}</span>
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-500 mt-1 line-clamp-1">
                     {isAr ? sec.subtitleAr : sec.subtitleFr}

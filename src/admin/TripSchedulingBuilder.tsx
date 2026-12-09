@@ -7,9 +7,13 @@ import {
   Check,
   Clock,
   GripVertical,
+  Loader2,
   MapPin,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
+  Search,
   Star,
   Trash2,
   Users,
@@ -28,12 +32,19 @@ import {
   sortWeekdaysOrdered,
   WEEKDAY_NAMES,
 } from '../lib/tripScheduling';
+import {
+  formatMeetingPointsSummary,
+  normalizeLibraryText,
+} from '../lib/departureLibrary';
 import type {
   BookingRequest,
+  DepartureCityRecord,
   Destination,
+  MeetingPointRecord,
   TripDepartureMode,
   TripDepartureSchedule,
   TripDestinationStop,
+  TripMeetingPointAssignment,
   WeekdayKey,
 } from '../types/smartorga';
 
@@ -229,7 +240,6 @@ export const MultiDestinationBuilder: React.FC<MultiDestinationBuilderProps> = (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1">
                 <input
                   type="text"
-                  required
                   placeholder="Destination (FR) ex : Tanger *"
                   value={stop.nameFr}
                   onChange={(e) => updateStop(idx, { nameFr: e.target.value })}
@@ -237,7 +247,6 @@ export const MultiDestinationBuilder: React.FC<MultiDestinationBuilderProps> = (
                 />
                 <input
                   type="text"
-                  required
                   dir="rtl"
                   placeholder="الوجهة بالعربية مثال: طنجة *"
                   value={stop.nameAr}
@@ -451,13 +460,11 @@ export const DurationAutoGenerator: React.FC<DurationAutoGeneratorProps> = ({
           </label>
           <input
             type="text"
-            required
-            readOnly={durationAutoGenerate}
             value={durationFr}
-            onChange={(e) => onChange({ durationFr: e.target.value })}
+            onChange={(e) => onChange({ durationFr: e.target.value, durationAutoGenerate: false })}
             className={`w-full rounded-lg border px-3 py-2 text-xs ${
               durationAutoGenerate
-                ? 'border-slate-200 bg-slate-100 text-slate-700 font-semibold'
+                ? 'border-slate-200 bg-slate-50 text-slate-800 font-semibold'
                 : 'border-slate-200 bg-white text-slate-900'
             }`}
           />
@@ -469,18 +476,24 @@ export const DurationAutoGenerator: React.FC<DurationAutoGeneratorProps> = ({
           </label>
           <input
             type="text"
-            required
-            readOnly={durationAutoGenerate}
             value={durationAr}
-            onChange={(e) => onChange({ durationAr: e.target.value })}
+            onChange={(e) => onChange({ durationAr: e.target.value, durationAutoGenerate: false })}
             className={`w-full rounded-lg border px-3 py-2 text-xs ${
               durationAutoGenerate
-                ? 'border-slate-200 bg-slate-100 text-slate-700 font-semibold'
+                ? 'border-slate-200 bg-slate-50 text-slate-800 font-semibold'
                 : 'border-slate-200 bg-white text-slate-900'
             }`}
           />
         </div>
       </div>
+
+      {!durationAutoGenerate && (
+        <p className="text-[11px] text-slate-500">
+          {isAr
+            ? 'الوضع اليدوي مفعّل: لن يتم استبدال النصوص المعدّلة يدوياً تلقائياً.'
+            : 'Mode manuel actif : vos traductions FR/AR personnalisées sont conservées sans écrasement.'}
+        </p>
+      )}
 
       {invalidNights && (
         <p className="text-xs text-red-600 flex items-center gap-1.5">
@@ -781,6 +794,77 @@ export const DepartureScheduleBuilder: React.FC<DepartureScheduleBuilderProps> =
       {/* Mode C: Recurring Weekly */}
       {schedule.mode === 'recurring_weekly' && (
         <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
+          {/* Status + Pause/Resume Control */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold ${
+                  schedule.isPaused
+                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                    : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    schedule.isPaused ? 'bg-amber-500' : 'bg-[#119C63]'
+                  }`}
+                />
+                <span>
+                  {schedule.isPaused
+                    ? isAr
+                      ? 'التكرار متوقف مؤقتاً'
+                      : 'Planification en pause'
+                    : schedule.endDate
+                      ? isAr
+                        ? `التكرار نشط إلى ${formatIsoToShortDisplay(schedule.endDate, 'ar')}`
+                        : `Active jusqu’au ${formatIsoToShortDisplay(schedule.endDate, 'fr')}`
+                      : isAr
+                        ? 'نشطة — تكرار مستمر'
+                        : 'Active — Répétition continue'}
+                </span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                applyScheduleUpdate(
+                  {
+                    ...schedule,
+                    mode: 'recurring_weekly',
+                    isPaused: !schedule.isPaused,
+                  },
+                  false,
+                )
+              }
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                schedule.isPaused
+                  ? 'border-[#119C63] bg-[#119C63] text-white hover:bg-[#0D8252]'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              {schedule.isPaused ? (
+                <>
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'استئناف التكرار' : 'Reprendre la récurrence'}</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إيقاف التكرار مؤقتاً' : 'Mettre en pause'}</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {schedule.isPaused && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
+              {isAr
+                ? 'التكرار الأسبوعي متوقف مؤقتاً: لن تظهر مواعيد جديدة للعملاء، مع الحفاظ الكامل على الحجوزات السابقة وحالة نشر الرحلة.'
+                : 'La récurrence hebdomadaire est en pause : aucune nouvelle occurrence future n’est générée, tout en conservant les réservations existantes et le statut de publication du séjour.'}
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-2">
               {isAr ? 'أيام الانطلاق الأسبوعية (اختر يوماً أو أكثر) *' : 'Jours de départ chaque semaine (sélection simple ou multiple) *'}
@@ -814,32 +898,102 @@ export const DepartureScheduleBuilder: React.FC<DepartureScheduleBuilderProps> =
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                {isAr ? 'تاريخ البداية (اختياري)' : 'Date de début (optionnelle)'}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  {isAr ? 'تاريخ البداية (اختياري)' : 'Date de début (optionnelle)'}
+                </label>
+                {schedule.startDate && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyScheduleUpdate(
+                        { ...schedule, mode: 'recurring_weekly', startDate: null },
+                        false,
+                      )
+                    }
+                    className="text-[10px] font-semibold text-slate-500 hover:text-red-600 cursor-pointer"
+                  >
+                    {isAr ? 'مسح' : 'Effacer'}
+                  </button>
+                )}
+              </div>
               <input
                 type="date"
                 value={schedule.startDate || ''}
                 onChange={(e) =>
-                  applyScheduleUpdate({ ...schedule, mode: 'recurring_weekly', startDate: e.target.value }, false)
+                  applyScheduleUpdate(
+                    {
+                      ...schedule,
+                      mode: 'recurring_weekly',
+                      startDate: e.target.value ? e.target.value : null,
+                    },
+                    false,
+                  )
                 }
                 className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs tabular-nums"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                {isAr ? 'تاريخ النهاية (اختياري)' : 'Date de fin (optionnelle)'}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  {isAr ? 'تاريخ النهاية (اختياري)' : 'Date de fin (optionnelle)'}
+                </label>
+                {schedule.endDate && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyScheduleUpdate(
+                        { ...schedule, mode: 'recurring_weekly', endDate: null },
+                        false,
+                      )
+                    }
+                    className="text-[10px] font-semibold text-[#2D73A5] hover:text-red-600 cursor-pointer"
+                  >
+                    {isAr ? 'مسح (تكرار مستمر)' : 'Effacer'}
+                  </button>
+                )}
+              </div>
               <input
                 type="date"
                 value={schedule.endDate || ''}
                 onChange={(e) =>
-                  applyScheduleUpdate({ ...schedule, mode: 'recurring_weekly', endDate: e.target.value }, false)
+                  applyScheduleUpdate(
+                    {
+                      ...schedule,
+                      mode: 'recurring_weekly',
+                      endDate: e.target.value ? e.target.value : null,
+                    },
+                    false,
+                  )
                 }
-                className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs tabular-nums"
+                className={`w-full rounded-lg border px-3 py-1.5 text-xs tabular-nums ${
+                  schedule.startDate && schedule.endDate && schedule.endDate < schedule.startDate
+                    ? 'border-red-400'
+                    : 'border-slate-200'
+                }`}
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                {schedule.endDate
+                  ? isAr
+                    ? `يتوقف التكرار بعد ${formatIsoToShortDisplay(schedule.endDate, 'ar')}`
+                    : `Arrêt automatique après le ${formatIsoToShortDisplay(schedule.endDate, 'fr')}`
+                  : isAr
+                    ? 'بدون تاريخ نهاية — تكرار مستمر'
+                    : 'Aucune date de fin — Répétition continue'}
+              </p>
             </div>
           </div>
+
+          {schedule.startDate && schedule.endDate && schedule.endDate < schedule.startDate && (
+            <p className="text-xs text-red-600 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isAr
+                  ? 'يجب أن يكون تاريخ النهاية مساوياً لتاريخ البداية أو بعده.'
+                  : 'La date de fin doit être postérieure ou égale à la date de début.'}
+              </span>
+            </p>
+          )}
         </div>
       )}
 
@@ -865,7 +1019,6 @@ export const DepartureScheduleBuilder: React.FC<DepartureScheduleBuilderProps> =
           </div>
           <input
             type="text"
-            required
             value={departureFrequencyFr}
             onChange={(e) => onChange({ departureFrequencyFr: e.target.value })}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
@@ -878,7 +1031,6 @@ export const DepartureScheduleBuilder: React.FC<DepartureScheduleBuilderProps> =
           </label>
           <input
             type="text"
-            required
             value={departureFrequencyAr}
             onChange={(e) => onChange({ departureFrequencyAr: e.target.value })}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
@@ -893,7 +1045,6 @@ export const DepartureScheduleBuilder: React.FC<DepartureScheduleBuilderProps> =
             <Users className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
             <input
               type="number"
-              required
               min={1}
               max={200}
               value={maxCapacity}
@@ -901,20 +1052,27 @@ export const DepartureScheduleBuilder: React.FC<DepartureScheduleBuilderProps> =
               className="w-full rounded-lg border border-slate-200 bg-white ps-8 pe-3 py-2 text-xs tabular-nums font-bold"
             />
           </div>
+          <p className="mt-1 text-[10.5px] text-slate-500">
+            {isAr
+              ? 'تُحسب المقاعد المتبقية بشكل مستقل لكل تاريخ انطلاق.'
+              : 'Calculée indépendamment pour chaque date de départ.'}
+          </p>
         </div>
       </div>
 
       {/* Per-Departure Availability Breakdown */}
       {previewDates.length > 0 && (
         <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-slate-800">
               {isAr
                 ? 'المقاعد المتبقية لكل تاريخ انطلاق (الحجوزات المؤكدة فقط)'
-                : 'Disponibilité par départ (basée uniquement sur les réservations confirmées)'}
+                : 'Disponibilité par occurrence de départ (réservations confirmées uniquement)'}
             </span>
             <span className="text-[11px] text-slate-500">
-              {isAr ? 'الحجوزات الملغاة لا تُخصم' : 'Les annulations ne sont pas déduites'}
+              {isAr
+                ? 'اكتمال تاريخ معيّن لا يمنع الحجز في التواريخ التالية'
+                : 'Un départ complet ne bloque pas les dates suivantes'}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -964,6 +1122,8 @@ export const DepartureScheduleBuilder: React.FC<DepartureScheduleBuilderProps> =
 interface DepartureCitiesSelectorProps {
   selectedCities: string[];
   globalCities?: string[];
+  libraryCities?: DepartureCityRecord[];
+  onSaveCityToLibrary?: (cityName: string) => Promise<DepartureCityRecord | null>;
   onChange: (nextCities: string[]) => void;
   isAr: boolean;
 }
@@ -971,15 +1131,35 @@ interface DepartureCitiesSelectorProps {
 export const DepartureCitiesSelector: React.FC<DepartureCitiesSelectorProps> = ({
   selectedCities,
   globalCities,
+  libraryCities,
+  onSaveCityToLibrary,
   onChange,
   isAr,
 }) => {
   const [customCity, setCustomCity] = useState('');
+  const [saveToLibrary, setSaveToLibrary] = useState(true);
+  const [savingCity, setSavingCity] = useState(false);
 
   const availablePool = useMemo(() => {
-    const base = globalCities && globalCities.length > 0 ? globalCities : DEFAULT_DEPARTURE_CITIES;
-    return Array.from(new Set([...base, ...selectedCities].map((c) => c.trim()).filter(Boolean)));
-  }, [globalCities, selectedCities]);
+    const activeLibNames =
+      libraryCities && libraryCities.length > 0
+        ? libraryCities.filter((c) => c.isActive).map((c) => c.name)
+        : globalCities && globalCities.length > 0
+          ? globalCities
+          : DEFAULT_DEPARTURE_CITIES;
+    return Array.from(
+      new Set([...activeLibNames, ...selectedCities].map((c) => c.trim()).filter(Boolean)),
+    );
+  }, [libraryCities, globalCities, selectedCities]);
+
+  const inactiveSelectedSet = useMemo(() => {
+    if (!libraryCities || libraryCities.length === 0) return new Set<string>();
+    const inactive = new Set<string>();
+    for (const c of libraryCities) {
+      if (!c.isActive) inactive.add(c.normalizedName);
+    }
+    return inactive;
+  }, [libraryCities]);
 
   const toggleCity = (city: string) => {
     const exists = selectedCities.includes(city);
@@ -991,11 +1171,21 @@ export const DepartureCitiesSelector: React.FC<DepartureCitiesSelectorProps> = (
     }
   };
 
-  const addCustomCity = () => {
+  const addCustomCity = async () => {
     const clean = customCity.trim();
     if (!clean) return;
-    if (!selectedCities.includes(clean)) {
-      onChange([...selectedCities, clean]);
+    let resolvedName = clean;
+    if (saveToLibrary && onSaveCityToLibrary) {
+      setSavingCity(true);
+      try {
+        const saved = await onSaveCityToLibrary(clean);
+        if (saved?.name) resolvedName = saved.name;
+      } finally {
+        setSavingCity(false);
+      }
+    }
+    if (!selectedCities.some((c) => normalizeLibraryText(c) === normalizeLibraryText(resolvedName))) {
+      onChange([...selectedCities, resolvedName]);
     }
     setCustomCity('');
   };
@@ -1008,14 +1198,15 @@ export const DepartureCitiesSelector: React.FC<DepartureCitiesSelectorProps> = (
         </label>
         <span className="text-[11px] text-slate-500">
           {isAr
-            ? 'اختر من القائمة العالمية أو أضف مدينة خاصة بهذه الرحلة.'
-            : 'Cochez les villes concernées ou ajoutez une ville personnalisée.'}
+            ? 'اختر من المكتبة المركزية أو أضف مدينة جديدة.'
+            : 'Cochez depuis la bibliothèque centrale ou ajoutez une nouvelle ville.'}
         </span>
       </div>
 
       <div className="flex flex-wrap gap-2">
         {availablePool.map((city) => {
           const checked = selectedCities.includes(city);
+          const isInactiveInLib = inactiveSelectedSet.has(normalizeLibraryText(city));
           return (
             <label
               key={city}
@@ -1032,6 +1223,11 @@ export const DepartureCitiesSelector: React.FC<DepartureCitiesSelectorProps> = (
                 className="accent-[#2D73A5]"
               />
               <span>{city}</span>
+              {isInactiveInLib && (
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                  {isAr ? 'موقوفة' : 'Inactive'}
+                </span>
+              )}
             </label>
           );
         })}
@@ -1040,26 +1236,567 @@ export const DepartureCitiesSelector: React.FC<DepartureCitiesSelectorProps> = (
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <input
           type="text"
-          placeholder={isAr ? 'إضافة مدينة مخصصة...' : 'Ajouter une ville personnalisée...'}
+          placeholder={isAr ? 'إضافة مدينة جديدة...' : 'Ajouter une ville...'}
           value={customCity}
           onChange={(e) => setCustomCity(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              addCustomCity();
+              void addCustomCity();
             }
           }}
           className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs w-52 bg-white"
         />
         <button
           type="button"
-          onClick={addCustomCity}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#2D73A5] hover:bg-slate-50 cursor-pointer"
+          disabled={savingCity || !customCity.trim()}
+          onClick={() => void addCustomCity()}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#2D73A5] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
         >
-          <Plus className="w-3.5 h-3.5" />
+          {savingCity ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
           <span>{isAr ? 'إضافة' : 'Ajouter'}</span>
         </button>
+        {onSaveCityToLibrary && (
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={saveToLibrary}
+              onChange={(e) => setSaveToLibrary(e.target.checked)}
+              className="accent-[#119C63]"
+            />
+            <span>
+              {isAr ? 'حفظ في المكتبة المركزية' : 'Enregistrer dans la bibliothèque centrale'}
+            </span>
+          </label>
+        )}
       </div>
+    </div>
+  );
+};
+
+/* ==================== 5. REUSABLE MEETING POINTS LIBRARY SELECTOR ==================== */
+
+interface MeetingPointsLibrarySelectorProps {
+  assignments: TripMeetingPointAssignment[];
+  selectedCities: string[];
+  libraryCities: DepartureCityRecord[];
+  libraryMeetingPoints: MeetingPointRecord[];
+  autoSyncText: boolean;
+  onToggleAutoSyncText: (next: boolean) => void;
+  onChangeAssignments: (
+    nextAssignments: TripMeetingPointAssignment[],
+    ensuredCityName?: string,
+  ) => void;
+  onSaveCityToLibrary: (cityName: string) => Promise<DepartureCityRecord | null>;
+  onSaveMeetingPointToLibrary: (params: {
+    cityId: string;
+    name: string;
+    nameAr?: string;
+    defaultTime?: string;
+  }) => Promise<MeetingPointRecord | null>;
+  isAr: boolean;
+}
+
+export const MeetingPointsLibrarySelector: React.FC<MeetingPointsLibrarySelectorProps> = ({
+  assignments,
+  selectedCities,
+  libraryCities,
+  libraryMeetingPoints,
+  autoSyncText,
+  onToggleAutoSyncText,
+  onChangeAssignments,
+  onSaveCityToLibrary,
+  onSaveMeetingPointToLibrary,
+  isAr,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cityFilter, setCityFilter] = useState<string>('all');
+
+  // Inline custom meeting point creation
+  const activeCities = useMemo(
+    () => [...libraryCities].filter((c) => c.isActive).sort((a, b) => a.sortOrder - b.sortOrder),
+    [libraryCities],
+  );
+  const [newCityId, setNewCityId] = useState<string>(() => activeCities[0]?.id || '__custom__');
+  const [newCustomCityName, setNewCustomCityName] = useState('');
+  const [newPointName, setNewPointName] = useState('');
+  const [newPointNameAr, setNewPointNameAr] = useState('');
+  const [newPointTime, setNewPointTime] = useState('');
+  const [saveNewPointToLib, setSaveNewPointToLib] = useState(true);
+  const [addingPoint, setAddingPoint] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const effectiveCityId = useMemo(() => {
+    if (newCityId === '__custom__') return '__custom__';
+    if (activeCities.some((c) => c.id === newCityId)) return newCityId;
+    return activeCities[0]?.id || '__custom__';
+  }, [newCityId, activeCities]);
+
+  const inactivePointIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const mp of libraryMeetingPoints) {
+      if (!mp.isActive) set.add(mp.id);
+    }
+    return set;
+  }, [libraryMeetingPoints]);
+
+  const isPointSelected = (mp: MeetingPointRecord): boolean =>
+    assignments.some(
+      (a) =>
+        a.meetingPointId === mp.id ||
+        (normalizeLibraryText(a.cityName) === normalizeLibraryText(mp.cityName) &&
+          normalizeLibraryText(a.meetingPointName) === normalizeLibraryText(mp.name)),
+    );
+
+  const filteredLibraryPoints = useMemo(() => {
+    const q = normalizeLibraryText(searchQuery);
+    const activePoints = libraryMeetingPoints.filter((mp) => mp.isActive);
+    return activePoints.filter((mp) => {
+      if (cityFilter !== 'all' && mp.cityId !== cityFilter) return false;
+      if (!q) return true;
+      return (
+        normalizeLibraryText(mp.name).includes(q) ||
+        normalizeLibraryText(mp.nameAr || '').includes(q) ||
+        normalizeLibraryText(mp.cityName).includes(q)
+      );
+    });
+  }, [libraryMeetingPoints, searchQuery, cityFilter]);
+
+  const toggleLibraryPoint = (mp: MeetingPointRecord) => {
+    const already = isPointSelected(mp);
+    if (already) {
+      const next = assignments.filter(
+        (a) =>
+          !(
+            a.meetingPointId === mp.id ||
+            (normalizeLibraryText(a.cityName) === normalizeLibraryText(mp.cityName) &&
+              normalizeLibraryText(a.meetingPointName) === normalizeLibraryText(mp.name))
+          ),
+      );
+      onChangeAssignments(next);
+    } else {
+      const nextItem: TripMeetingPointAssignment = {
+        id: `assign-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        meetingPointId: mp.id,
+        cityId: mp.cityId,
+        cityName: mp.cityName,
+        meetingPointName: mp.name,
+        meetingPointNameAr: mp.nameAr || '',
+        meetingTime: mp.defaultTime || '',
+      };
+      onChangeAssignments([...assignments, nextItem], mp.cityName);
+    }
+  };
+
+  const updateAssignmentTime = (assignmentId: string, time: string) => {
+    onChangeAssignments(
+      assignments.map((a) => (a.id === assignmentId ? { ...a, meetingTime: time } : a)),
+    );
+  };
+
+  const removeAssignment = (assignmentId: string) => {
+    onChangeAssignments(assignments.filter((a) => a.id !== assignmentId));
+  };
+
+  const handleAddCustomPoint = async () => {
+    setAddError(null);
+    const cleanName = newPointName.trim();
+    if (cleanName.length < 2) {
+      setAddError(
+        isAr
+          ? 'يرجى إدخال اسم نقطة التجمع (حرفان على الأقل).'
+          : 'Saisissez le nom exact du point de rencontre (min. 2 caractères).',
+      );
+      return;
+    }
+
+    let targetCity: DepartureCityRecord | null = null;
+    let targetCityName = '';
+
+    if (effectiveCityId === '__custom__') {
+      const cleanCustomCity = newCustomCityName.trim();
+      if (cleanCustomCity.length < 2) {
+        setAddError(
+          isAr ? 'يرجى إدخال اسم مدينة الانطلاق.' : 'Veuillez saisir le nom de la ville de départ.',
+        );
+        return;
+      }
+      targetCityName = cleanCustomCity;
+      if (saveNewPointToLib) {
+        setAddingPoint(true);
+        try {
+          targetCity = await onSaveCityToLibrary(cleanCustomCity);
+          if (targetCity) targetCityName = targetCity.name;
+        } finally {
+          setAddingPoint(false);
+        }
+      }
+    } else {
+      targetCity = activeCities.find((c) => c.id === effectiveCityId) || null;
+      targetCityName = targetCity?.name || '';
+    }
+
+    if (!targetCityName) {
+      setAddError(isAr ? 'اختر مدينة الانطلاق.' : 'Sélectionnez une ville de départ.');
+      return;
+    }
+
+    const dupInTrip = assignments.some(
+      (a) =>
+        normalizeLibraryText(a.cityName) === normalizeLibraryText(targetCityName) &&
+        normalizeLibraryText(a.meetingPointName) === normalizeLibraryText(cleanName),
+    );
+    if (dupInTrip) {
+      setAddError(
+        isAr
+          ? 'نقطة التجمع هذه مضافة بالفعل لهذه الرحلة.'
+          : 'Ce point de rencontre est déjà sélectionné pour ce séjour.',
+      );
+      return;
+    }
+
+    let savedRecord: MeetingPointRecord | null = null;
+    if (saveNewPointToLib && targetCity) {
+      setAddingPoint(true);
+      try {
+        savedRecord = await onSaveMeetingPointToLibrary({
+          cityId: targetCity.id,
+          name: cleanName,
+          nameAr: newPointNameAr.trim(),
+          defaultTime: newPointTime.trim(),
+        });
+      } finally {
+        setAddingPoint(false);
+      }
+    }
+
+    const nextItem: TripMeetingPointAssignment = {
+      id: `assign-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      meetingPointId: savedRecord?.id,
+      cityId: savedRecord?.cityId || targetCity?.id,
+      cityName: savedRecord?.cityName || targetCityName,
+      meetingPointName: savedRecord?.name || cleanName,
+      meetingPointNameAr: savedRecord?.nameAr || newPointNameAr.trim(),
+      meetingTime: newPointTime.trim() || savedRecord?.defaultTime || '',
+    };
+
+    onChangeAssignments([...assignments, nextItem], nextItem.cityName);
+    setNewPointName('');
+    setNewPointNameAr('');
+    setNewPointTime('');
+    setNewCustomCityName('');
+  };
+
+  const summaryPreview = useMemo(
+    () => formatMeetingPointsSummary(assignments, isAr ? 'ar' : 'fr'),
+    [assignments, isAr],
+  );
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <MapPin className="w-4 h-4 text-[#119C63]" />
+          <div>
+            <h4 className="text-xs font-bold text-slate-900">
+              {isAr
+                ? 'نقاط التجمع القابلة لإعادة الاستخدام ومواعيدها'
+                : 'Points de rencontre réutilisables (Bibliothèque centrale)'}
+            </h4>
+            <p className="text-[11px] text-slate-500">
+              {isAr
+                ? 'اختر نقاط التجمع المحفوظة أو أضف نقطة جديدة ليتم حفظها تلقائياً للرحلات القادمة.'
+                : 'Sélectionnez des points existants ou ajoutez-en un nouveau pour l’enregistrer dans la bibliothèque centrale.'}
+            </p>
+          </div>
+        </div>
+
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoSyncText}
+            onChange={(e) => onToggleAutoSyncText(e.target.checked)}
+            className="accent-[#2D73A5]"
+          />
+          <span className="font-semibold">
+            {isAr ? 'توليد النص تلقائياً للواجهة' : 'Synchroniser le texte affiché (FR / AR)'}
+          </span>
+        </label>
+      </div>
+
+      {/* Selected assignments for this trip */}
+      {assignments.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold text-slate-700">
+            {isAr
+              ? `النقاط المختارة لهذه الرحلة (${assignments.length}) :`
+              : `Points sélectionnés pour ce séjour (${assignments.length}) :`}
+          </p>
+          <div className="space-y-1.5">
+            {assignments.map((item) => {
+              const isDeactivated =
+                Boolean(item.meetingPointId) && inactivePointIds.has(item.meetingPointId!);
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-lg border border-emerald-200 bg-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="rounded-md bg-[#2D73A5]/10 text-[#2D73A5] px-2 py-0.5 text-[11px] font-bold">
+                      {item.cityName}
+                    </span>
+                    <span className="font-semibold text-slate-900 truncate">
+                      {item.meetingPointName}
+                    </span>
+                    {item.meetingPointNameAr && (
+                      <span className="text-slate-500 text-[11px]" dir="rtl">
+                        ({item.meetingPointNameAr})
+                      </span>
+                    )}
+                    {isDeactivated && (
+                      <span className="rounded bg-amber-100 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                        {isAr ? 'موقوفة في المكتبة' : 'Désactivé dans la bibliothèque'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="relative">
+                      <Clock className="w-3 h-3 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2" />
+                      <input
+                        type="text"
+                        placeholder={isAr ? 'الوقت (06:30)' : 'Heure (06:30)'}
+                        value={item.meetingTime || ''}
+                        onChange={(e) => updateAssignmentTime(item.id, e.target.value)}
+                        className="w-28 rounded-md border border-slate-200 bg-slate-50 ps-6 pe-2 py-1 text-[11px] tabular-nums"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeAssignment(item.id)}
+                      title={isAr ? 'إزالة من الرحلة' : 'Retirer de ce séjour'}
+                      className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Search & Select existing library points */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                isAr
+                  ? 'ابحث عن نقطة تجمع أو مدينة...'
+                  : 'Rechercher un point de rencontre (ex : Marjane, Gare...)'
+              }
+              className="w-full rounded-lg border border-slate-200 ps-8 pe-3 py-1.5 text-xs bg-slate-50 focus:bg-white"
+            />
+          </div>
+          <select
+            value={cityFilter}
+            onChange={(e) => setCityFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700"
+          >
+            <option value="all">{isAr ? 'جميع المدن' : 'Toutes les villes'}</option>
+            {activeCities.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {selectedCities.some((sc) => normalizeLibraryText(sc) === c.normalizedName)
+                  ? ' ✓'
+                  : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {filteredLibraryPoints.length === 0 ? (
+          <p className="text-xs text-slate-500 py-2">
+            {isAr
+              ? 'لا توجد نقاط مطابقة للبحث في المكتبة.'
+              : 'Aucun point actif trouvé dans la bibliothèque pour ce filtre.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pe-1">
+            {filteredLibraryPoints.map((mp) => {
+              const selected = isPointSelected(mp);
+              return (
+                <button
+                  key={mp.id}
+                  type="button"
+                  onClick={() => toggleLibraryPoint(mp)}
+                  aria-pressed={selected}
+                  className={`text-start rounded-lg border px-2.5 py-2 transition-colors cursor-pointer flex items-start gap-2 ${
+                    selected
+                      ? 'border-[#119C63] bg-emerald-50/70 text-emerald-950'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                      selected
+                        ? 'border-[#119C63] bg-[#119C63] text-white'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {selected && <Check className="w-3 h-3" />}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold truncate">{mp.name}</p>
+                    <p className="text-[10.5px] text-slate-500 flex items-center gap-1.5">
+                      <span>{mp.cityName}</span>
+                      {mp.defaultTime && <span>· {mp.defaultTime}</span>}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Add new custom meeting point (+ save to central library by default) */}
+      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-3.5 space-y-2.5">
+        <p className="text-xs font-bold text-slate-800">
+          {isAr
+            ? '+ إضافة نقطة تجمع جديدة'
+            : '+ Ajouter un nouveau point de rencontre'}
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <div>
+            <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+              {isAr ? 'مدينة الانطلاق *' : 'Ville de départ *'}
+            </label>
+            <select
+              value={effectiveCityId}
+              onChange={(e) => setNewCityId(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white"
+            >
+              {activeCities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+              <option value="__custom__">
+                {isAr ? '+ مدينة أخرى...' : '+ Nouvelle ville...'}
+              </option>
+            </select>
+          </div>
+
+          {effectiveCityId === '__custom__' && (
+            <div>
+              <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                {isAr ? 'اسم المدينة الجديدة *' : 'Nom de la ville *'}
+              </label>
+              <input
+                type="text"
+                value={newCustomCityName}
+                onChange={(e) => setNewCustomCityName(e.target.value)}
+                placeholder="Ex : Tanger"
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+              {isAr ? 'نقطة التجمع الدقيقة *' : 'Lieu exact de rendez-vous *'}
+            </label>
+            <input
+              type="text"
+              value={newPointName}
+              onChange={(e) => setNewPointName(e.target.value)}
+              placeholder="Ex : Marjane Hay Hassani"
+              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+              {isAr ? 'الاسم بالعربية (اختياري)' : 'Nom AR (optionnel)'}
+            </label>
+            <input
+              type="text"
+              dir="rtl"
+              value={newPointNameAr}
+              onChange={(e) => setNewPointNameAr(e.target.value)}
+              placeholder="مثال: مرجان الحي الحسني"
+              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+              {isAr ? 'ساعة التجمع (اختياري)' : 'Heure (optionnelle)'}
+            </label>
+            <input
+              type="text"
+              value={newPointTime}
+              onChange={(e) => setNewPointTime(e.target.value)}
+              placeholder="Ex : 06:30"
+              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={saveNewPointToLib}
+              onChange={(e) => setSaveNewPointToLib(e.target.checked)}
+              className="accent-[#119C63]"
+            />
+            <span className="font-semibold">
+              {isAr
+                ? 'حفظ نقطة التجمع تلقائياً في المكتبة المركزية للرحلات القادمة'
+                : 'Enregistrer aussi dans la bibliothèque centrale pour les prochains séjours'}
+            </span>
+          </label>
+
+          <button
+            type="button"
+            disabled={addingPoint}
+            onClick={() => void handleAddCustomPoint()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#119C63] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0D8252] disabled:opacity-60 cursor-pointer"
+          >
+            {addingPoint ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Plus className="w-3.5 h-3.5" />
+            )}
+            <span>{isAr ? 'إضافة نقطة التجمع' : 'Ajouter ce point'}</span>
+          </button>
+        </div>
+
+        {addError && (
+          <p className="text-xs text-red-600 flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{addError}</span>
+          </p>
+        )}
+      </div>
+
+      {summaryPreview && (
+        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-[11px] text-slate-700">
+          <span className="font-semibold text-slate-500">
+            {isAr ? 'معاينة العرض :' : 'Aperçu récapitulatif : '}
+          </span>
+          <span className="font-semibold text-slate-900">{summaryPreview}</span>
+        </div>
+      )}
     </div>
   );
 };

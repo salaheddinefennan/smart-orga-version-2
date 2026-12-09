@@ -431,8 +431,9 @@ export function inferScheduleFromLegacyTrip(trip: Partial<Trip>): TripDepartureS
         ),
       ).sort(),
       weekdays: sortWeekdaysOrdered(s.weekdays || []),
-      startDate: normalizeDateToIso(s.startDate) || undefined,
-      endDate: normalizeDateToIso(s.endDate) || undefined,
+      startDate: normalizeDateToIso(s.startDate) || null,
+      endDate: normalizeDateToIso(s.endDate) || null,
+      isPaused: Boolean(s.isPaused),
     };
   }
 
@@ -511,6 +512,7 @@ export function isIsoMatchingSchedule(
   }
 
   // recurring_weekly
+  if (schedule.isPaused) return false;
   const weekdays = schedule.weekdays || [];
   if (weekdays.length === 0) return false;
   const start = normalizeDateToIso(schedule.startDate);
@@ -521,12 +523,22 @@ export function isIsoMatchingSchedule(
   return Boolean(dayKey && weekdays.includes(dayKey));
 }
 
+function diffIsoDays(fromIso: string, toIso: string): number {
+  const [y1, m1, d1] = fromIso.split('-').map(Number);
+  const [y2, m2, d2] = toIso.split('-').map(Number);
+  const utc1 = Date.UTC(y1, m1 - 1, d1);
+  const utc2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((utc2 - utc1) / 86400000);
+}
+
 export function getScheduledDepartureOccurrences(
   trip: Pick<Trip, 'departureSchedule' | 'nextDepartureDate' | 'upcomingDates' | 'departureFrequencyFr' | 'departureFrequencyAr' | 'isAvailable'>,
   options?: {
     todayIso?: string;
     horizonDays?: number;
     maxOccurrences?: number;
+    fromIso?: string;
+    toIso?: string;
     includeUnavailable?: boolean;
     includePast?: boolean;
   },
@@ -537,24 +549,33 @@ export function getScheduledDepartureOccurrences(
 
   const todayIso = options?.todayIso || getTodayCasablancaIso();
   const minIso = options?.includePast ? '2000-01-01' : todayIso;
+  const fromIso = normalizeDateToIso(options?.fromIso);
+  const toIso = normalizeDateToIso(options?.toIso);
+  const lowerBound = fromIso && fromIso > minIso ? fromIso : minIso;
   const horizonDays = options?.horizonDays ?? 120;
-  const maxOccurrences = options?.maxOccurrences ?? 24;
+  const hasExplicitTo = Boolean(toIso);
+  const maxOccurrences =
+    options?.maxOccurrences ?? (hasExplicitTo ? Number.POSITIVE_INFINITY : 24);
 
   const schedule = trip.departureSchedule;
   if (!schedule) {
     const collected = new Set<string>();
     const nextIso = normalizeDateToIso(trip.nextDepartureDate);
-    if (nextIso && nextIso >= minIso) collected.add(nextIso);
+    if (nextIso && nextIso >= lowerBound && (!toIso || nextIso <= toIso)) {
+      collected.add(nextIso);
+    }
     for (const raw of trip.upcomingDates || []) {
       const iso = normalizeDateToIso(raw);
-      if (iso && iso >= minIso) collected.add(iso);
+      if (iso && iso >= lowerBound && (!toIso || iso <= toIso)) {
+        collected.add(iso);
+      }
     }
     return Array.from(collected).sort().slice(0, maxOccurrences);
   }
 
   if (schedule.mode === 'single_date') {
     const iso = normalizeDateToIso(schedule.specificDate);
-    if (!iso || iso < minIso) return [];
+    if (!iso || iso < lowerBound || (toIso && iso > toIso)) return [];
     return [iso];
   }
 
@@ -564,7 +585,7 @@ export function getScheduledDepartureOccurrences(
         (schedule.specificDates || [])
           .map((d) => normalizeDateToIso(d))
           .filter((d): d is string => Boolean(d))
-          .filter((d) => d >= minIso),
+          .filter((d) => d >= lowerBound && (!toIso || d <= toIso)),
       ),
     )
       .sort()
@@ -572,17 +593,32 @@ export function getScheduledDepartureOccurrences(
   }
 
   // recurring_weekly
+  if (schedule.isPaused) return [];
   const weekdays = schedule.weekdays || [];
   if (weekdays.length === 0) return [];
   const startBound = normalizeDateToIso(schedule.startDate);
   const endBound = normalizeDateToIso(schedule.endDate);
-  const effectiveStart = startBound && startBound > minIso ? startBound : minIso;
+  const effectiveStart = startBound && startBound > lowerBound ? startBound : lowerBound;
+  const effectiveEnd =
+    endBound && toIso
+      ? endBound < toIso
+        ? endBound
+        : toIso
+      : endBound || toIso || null;
+
+  if (effectiveEnd && effectiveStart > effectiveEnd) {
+    return [];
+  }
+
+  const maxSpanDays = hasExplicitTo
+    ? Math.min(36500, Math.max(0, diffIsoDays(effectiveStart, effectiveEnd!)))
+    : horizonDays;
   const targetJsDays = new Set(weekdays.map((wd) => WEEKDAY_TO_JS_DAY[wd]));
 
   const result: string[] = [];
-  for (let offset = 0; offset <= horizonDays && result.length < maxOccurrences; offset += 1) {
+  for (let offset = 0; offset <= maxSpanDays && result.length < maxOccurrences; offset += 1) {
     const candidateIso = addDaysToIso(effectiveStart, offset);
-    if (endBound && candidateIso > endBound) break;
+    if (effectiveEnd && candidateIso > effectiveEnd) break;
     const [y, m, d] = candidateIso.split('-').map(Number);
     const jsDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     if (targetJsDays.has(jsDay)) {

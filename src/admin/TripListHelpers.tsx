@@ -3,6 +3,21 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ImagePlus, Plus, Star, Trash
 import { SmartImage } from '../components/SmartImage';
 import type { TripGalleryImage } from '../types/smartorga';
 
+export const INCLUSION_TEMPLATES: Array<{ fr: string; ar: string }> = [
+  { fr: 'Transport touristique climatisé aller-retour', ar: 'النقل السياحي المكيف ذهاباً وإياباً' },
+  { fr: 'Hébergement selon la formule choisie', ar: 'الإقامة حسب الصيغة المختارة' },
+  { fr: 'Petits-déjeuners inclus', ar: 'وجبات الإفطار مشمولة' },
+  { fr: 'Accompagnement & encadrement professionnel', ar: 'مرافقة وتأطير احترافي طوال الرحلة' },
+  { fr: 'Visites guidées mentionnées au programme', ar: 'الجولات والزيارات المذكورة في البرنامج' },
+];
+
+export const EXCLUSION_TEMPLATES: Array<{ fr: string; ar: string }> = [
+  { fr: 'Déjeuners et boissons personnelles', ar: 'وجبات الغداء والمشروبات الشخصية' },
+  { fr: 'Dépenses personnelles et pourboires', ar: 'المصاريف الشخصية والإكراميات' },
+  { fr: 'Billets d’entrée aux monuments (optionnels)', ar: 'تذاكر الدخول إلى المعالم (اختيارية)' },
+  { fr: 'Activités facultatives sur place', ar: 'الأنشطة الاختيارية في عين المكان' },
+];
+
 interface EditableStringListProps {
   title: string;
   items: string[];

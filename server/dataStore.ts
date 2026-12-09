@@ -9,9 +9,11 @@ import type {
   MediaFolder,
 } from '../src/types/smartorga.ts';
 import {
+  IMG_IMLIL,
   createDefaultAdminUsers,
   createDefaultAnalytics,
   createDefaultEmailTemplates,
+  createDefaultFeaturedSection,
   createDefaultHeaderNav,
   createDefaultImageOptimization,
   createDefaultTravelSections,
@@ -31,12 +33,47 @@ import {
   getOrderedDestinations,
   inferScheduleFromLegacyTrip,
 } from '../src/lib/tripScheduling.ts';
+import {
+  createInitialDepartureCitiesSeed,
+  createInitialMeetingPointsSeed,
+  normalizeLibraryText,
+} from '../src/lib/departureLibrary.ts';
 
 function ensureSchemaDefaults(db: PersistentDatabase): boolean {
   let mutated = false;
   if (!Array.isArray(db.travelSections)) {
     db.travelSections = createDefaultTravelSections(db.trips || []);
+    db.featuredSectionSeeded = true;
     mutated = true;
+  }
+  const hasFeatured = db.travelSections.some(
+    (s) => s.slug === 'voyages-a-la-une' || s.id === 'sec-featured-trips',
+  );
+  if (!db.featuredSectionSeeded) {
+    if (!hasFeatured) {
+      const existingSorted = [...db.travelSections].sort((a, b) => a.sortOrder - b.sortOrder);
+      existingSorted.forEach((sec, idx) => {
+        sec.sortOrder = idx + 2;
+      });
+      const featured = createDefaultFeaturedSection(db.trips || []);
+      featured.sortOrder = 1;
+      db.travelSections = [featured, ...existingSorted];
+    }
+    db.featuredSectionSeeded = true;
+    mutated = true;
+  }
+  for (const sec of db.travelSections) {
+    if (!sec.presentation) {
+      sec.presentation =
+        sec.slug === 'voyages-a-la-une' || sec.id === 'sec-featured-trips'
+          ? 'featured_highlight'
+          : 'standard';
+      mutated = true;
+    }
+    if (sec.backgroundColor === undefined) {
+      sec.backgroundColor = sec.presentation === 'featured_highlight' ? '#FBF4E8' : '';
+      mutated = true;
+    }
   }
   if (!db.emailTemplates) {
     db.emailTemplates = createDefaultEmailTemplates();
@@ -75,7 +112,7 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
         trip.isAvailable = true;
         mutated = true;
       }
-      if (!trip.nextDepartureDate) {
+      if (!trip.nextDepartureDate && !trip.departureSchedule) {
         const d = new Date();
         d.setDate(d.getDate() + (index + 1) * 7);
         trip.nextDepartureDate = d.toISOString().slice(0, 10);
@@ -99,7 +136,62 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
         trip.durationAutoGenerate = true;
         mutated = true;
       }
+      if (trip.hasBeenPublished === undefined) {
+        trip.hasBeenPublished = trip.status === 'published';
+        mutated = true;
+      }
     });
+  }
+  const nowIso = new Date().toISOString();
+  if (!Array.isArray(db.departureCitiesLibrary) || db.departureCitiesLibrary.length === 0) {
+    db.departureCitiesLibrary = createInitialDepartureCitiesSeed(nowIso);
+    mutated = true;
+  }
+  // Ensure any existing settings/trip departure cities exist in the central city library
+  const knownCityNorms = new Set(db.departureCitiesLibrary.map((c) => c.normalizedName));
+  const legacyCities = [
+    ...(db.settings?.departureCities || []),
+    ...(db.trips || []).flatMap((t) => t.departureCities || []),
+  ];
+  for (const rawCity of legacyCities) {
+    const clean = typeof rawCity === 'string' ? rawCity.trim() : '';
+    const norm = normalizeLibraryText(clean);
+    if (norm && !knownCityNorms.has(norm)) {
+      knownCityNorms.add(norm);
+      db.departureCitiesLibrary.push({
+        id: `city-${crypto.randomUUID().slice(0, 8)}`,
+        name: clean,
+        nameAr: '',
+        normalizedName: norm,
+        isActive: true,
+        sortOrder: db.departureCitiesLibrary.length,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+      mutated = true;
+    }
+  }
+  if (!Array.isArray(db.meetingPointsLibrary)) {
+    db.meetingPointsLibrary = createInitialMeetingPointsSeed(nowIso);
+    mutated = true;
+  }
+  if (db.homepage?.hero) {
+    if (db.homepage.hero.mobileHeroImageUrl === undefined) {
+      db.homepage.hero.mobileHeroImageUrl = db.homepage.hero.heroImageUrl || IMG_IMLIL;
+      mutated = true;
+    }
+    if (db.homepage.hero.mobileHeroPreviousImageUrl === undefined) {
+      db.homepage.hero.mobileHeroPreviousImageUrl = '';
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroPositionX !== 'number') {
+      db.homepage.hero.mobileHeroPositionX = 50;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroPositionY !== 'number') {
+      db.homepage.hero.mobileHeroPositionY = 50;
+      mutated = true;
+    }
   }
   return mutated;
 }

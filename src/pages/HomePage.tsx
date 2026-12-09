@@ -16,19 +16,23 @@ import {
   Instagram,
   Leaf,
   MessageCircle,
+  Mountain,
   Phone,
   ShieldCheck,
   Sparkles,
   Star,
+  TreePalm,
   Users,
   X,
 } from 'lucide-react';
+import { MobileHeroSearchPanel } from '../components/MobileHeroSearchPanel';
 import { RecentlyViewedSection } from '../components/RecentlyViewedSection';
 import { SmartImage } from '../components/SmartImage';
 import { TravelSectionCarousel } from '../components/TravelSectionCarousel';
 import { TripSearchSection } from '../components/TripSearchSection';
 import { useSite } from '../context/SiteContext';
 import { usePageSeo } from '../lib/seo';
+import { isFeaturedHighlightSection } from '../lib/travelSections';
 import { getValidInstagramUrl } from '../lib/validation';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -134,6 +138,18 @@ export const HomePage: React.FC = () => {
   const [reviewSlideIdx, setReviewSlideIdx] = useState(0);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [activeGalleryTileId, setActiveGalleryTileId] = useState<string | null>(null);
+  const [mobileHeroImgFailed, setMobileHeroImgFailed] = useState(false);
+
+  const settings = data?.settings;
+  const homepage = data?.homepage;
+  const mobileHeroImageSrc =
+    homepage?.hero?.mobileHeroImageUrl?.trim() ||
+    homepage?.hero?.heroImageUrl?.trim() ||
+    '/src/assets/images/hero_imlil_agafay_1796692158384.jpg';
+
+  useEffect(() => {
+    setMobileHeroImgFailed(false);
+  }, [mobileHeroImageSrc]);
 
   useEffect(() => {
     if (!activeGalleryTileId) return;
@@ -156,9 +172,6 @@ export const HomePage: React.FC = () => {
   const [revSubmitting, setRevSubmitting] = useState(false);
   const [revDone, setRevDone] = useState(false);
   const [revErr, setRevErr] = useState<string | null>(null);
-
-  const settings = data?.settings;
-  const homepage = data?.homepage;
 
   usePageSeo({
     title:
@@ -325,173 +338,204 @@ export const HomePage: React.FC = () => {
           },
         ];
 
+        const mobileFocalX =
+          typeof homepage.hero.mobileHeroPositionX === 'number'
+            ? Math.max(0, Math.min(100, homepage.hero.mobileHeroPositionX))
+            : 50;
+        const mobileFocalY =
+          typeof homepage.hero.mobileHeroPositionY === 'number'
+            ? Math.max(0, Math.min(100, homepage.hero.mobileHeroPositionY))
+            : 50;
+        const mobileHighlights = [
+          {
+            icon: Mountain,
+            label: lang === 'ar' ? 'الطبيعة والمغامرة' : 'Nature & Aventure',
+          },
+          {
+            icon: Users,
+            label: lang === 'ar' ? 'رحلات جماعية' : 'Voyages en groupe',
+          },
+          {
+            icon: TreePalm,
+            label: lang === 'ar' ? 'اكتشاف وثقافة' : 'Découverte & Culture',
+          },
+        ];
+
         return (
           <section
             key="hero"
-            className="bg-white lg:bg-[#F8FAFC] pt-8 pb-14 lg:pt-10 lg:pb-6"
+            className="bg-white lg:bg-[#F8FAFC] pt-0 pb-1 lg:pt-10 lg:pb-6"
           >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6">
-              {/* Mobile Hero Layout — Preserved Untouched */}
-              <div className="lg:hidden grid grid-cols-1 gap-10 items-stretch">
-                <div className="flex flex-col justify-center">
-                  <p className="text-sm font-semibold text-[#2D73A5] mb-3">
-                    {lang === 'ar' ? homepage.hero.kickerAr : homepage.hero.kickerFr}
-                  </p>
-                  <h1 className="text-4xl sm:text-5xl font-extrabold text-slate-900 tracking-tight leading-[1.12] text-balance">
-                    {lang === 'ar' ? homepage.hero.headlineAr : homepage.hero.headlineFr}{' '}
-                    <span className="text-[#2D73A5]">
-                      {lang === 'ar'
-                        ? homepage.hero.headlineAccentAr
-                        : homepage.hero.headlineAccentFr}
-                    </span>{' '}
-                    {lang === 'ar'
-                      ? homepage.hero.headlineSuffixAr
-                      : homepage.hero.headlineSuffixFr}
-                  </h1>
-                  <p className="mt-5 text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
-                    {lang === 'ar' ? homepage.hero.descriptionAr : homepage.hero.descriptionFr}
-                  </p>
+            {/* Mobile Hero + Search Section (lg:hidden only; Desktop completely preserved) */}
+            <div className="lg:hidden">
+              <div className="relative overflow-hidden bg-gradient-to-br from-[#EEF5FA] via-white to-[#E2EFF8]">
+                {!mobileHeroImgFailed && (
+                  <img
+                    src={mobileHeroImageSrc}
+                    alt=""
+                    aria-hidden="true"
+                    loading="eager"
+                    decoding="sync"
+                    fetchPriority="high"
+                    referrerPolicy="no-referrer"
+                    onError={() => setMobileHeroImgFailed(true)}
+                    style={{ objectPosition: `${mobileFocalX}% ${mobileFocalY}%` }}
+                    className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
+                  />
+                )}
 
-                  <div className="mt-7 flex flex-wrap items-center gap-3.5">
+                {/* Balanced directional + vertical scrims preserving photo vibrancy & strong left-side legibility */}
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 ${
+                    isRtl
+                      ? 'bg-gradient-to-l from-white/95 via-white/86 via-[64%] to-white/10'
+                      : 'bg-gradient-to-r from-white/95 via-white/86 via-[64%] to-white/10'
+                  }`}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/50 to-transparent"
+                />
+
+                {/* Soft bottom transition blending naturally into the white search panel */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-10 sm:h-12 bg-gradient-to-t from-white via-white/80 to-transparent"
+                />
+
+                <div className="relative z-10 w-[calc(100%-32px)] sm:w-[calc(100%-48px)] max-w-2xl mx-auto pt-3.5 sm:pt-4.5 pb-7 sm:pb-8">
+                  {/* Small introductory eyebrow chip */}
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#D4E6F4] bg-white/92 backdrop-blur-[2px] px-2.5 py-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)] mb-3">
+                    <span
+                      className="inline-flex h-1.5 w-1.5 rounded-full bg-[#2D73A5] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.06em] text-[#2D73A5]">
+                      {lang === 'ar' ? homepage.hero.kickerAr : homepage.hero.kickerFr}
+                    </span>
+                  </div>
+
+                  {/* Main Mobile Display Heading — matching original 3-line break structure */}
+                  {(() => {
+                    const headlineText =
+                      lang === 'ar' ? homepage.hero.headlineAr : homepage.hero.headlineFr;
+                    const accentText =
+                      lang === 'ar'
+                        ? homepage.hero.headlineAccentAr
+                        : homepage.hero.headlineAccentFr;
+                    const suffixText =
+                      lang === 'ar'
+                        ? homepage.hero.headlineSuffixAr
+                        : homepage.hero.headlineSuffixFr;
+                    const hasAvecSplit =
+                      lang !== 'ar' && /^avec\s+/i.test(suffixText.trim());
+
+                    return (
+                      <h1 className="text-[clamp(1.4rem,6vw,1.95rem)] font-extrabold tracking-[-0.025em] leading-[1.15]">
+                        {hasAvecSplit ? (
+                          <>
+                            <span className="block text-[#0F172A]">{headlineText}</span>
+                            <span className="block">
+                              <span className="text-[#2D73A5]">{accentText}</span>{' '}
+                              <span className="text-[#0F172A]">
+                                {suffixText.trim().slice(0, 4)}
+                              </span>
+                            </span>
+                            <span className="block text-[#0F172A]">
+                              {suffixText.trim().slice(5)}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="block text-[#0F172A]">{headlineText}</span>
+                            <span className="text-[#2D73A5]">{accentText} </span>
+                            <span className="text-[#0F172A]">{suffixText}</span>
+                          </>
+                        )}
+                      </h1>
+                    );
+                  })()}
+
+                  {/* Original Two-Line Tracked Subtitle */}
+                  <div className="mt-2.5 text-[10.5px] sm:text-[11px] font-medium uppercase tracking-[0.13em] leading-[1.55] text-slate-700">
+                    <p>{lang === 'ar' ? 'وجهات أصيلة' : 'DESTINATIONS AUTHENTIQUES'}</p>
+                    <p className="flex items-center gap-2">
+                      <span
+                        className="inline-block w-3.5 h-[1.5px] bg-slate-700 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{lang === 'ar' ? 'تجارب لا تُنسى' : 'EXPÉRIENCES INOUBLIABLES'}</span>
+                    </p>
+                  </div>
+
+                  {/* Three Compact & Delicate Feature Highlights */}
+                  <div className="mt-3 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-300/70 max-w-[240px] min-[390px]:max-w-[255px] sm:max-w-[300px]">
+                    {mobileHighlights.map((item) => {
+                      const FeatureIcon = item.icon;
+                      return (
+                        <div
+                          key={item.label}
+                          className="px-1.5 first:ps-0 last:pe-0 flex flex-col items-center text-center gap-1"
+                        >
+                          <FeatureIcon
+                            className="w-[15px] h-[15px] text-[#2D73A5] shrink-0"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                          <span className="text-[8px] min-[390px]:text-[8.5px] font-semibold uppercase tracking-[0.04em] leading-[1.24] text-slate-700">
+                            {item.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Vertically Stacked Capsule CTA Buttons */}
+                  <div className="mt-3.5 flex flex-col gap-2 w-[212px] min-[390px]:w-[222px] max-w-full">
                     <a
                       href="#sejours"
-                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#2D73A5] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[#235D87] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#2D73A5] hover:bg-[#235D87] active:scale-[0.99] px-4 h-[39px] min-[390px]:h-[41px] text-[12px] min-[390px]:text-[12.5px] font-semibold text-white shadow-sm shadow-[#2D73A5]/20 transition-all whitespace-nowrap"
                     >
                       <span>
                         {lang === 'ar' ? homepage.hero.primaryCtaAr : homepage.hero.primaryCtaFr}
                       </span>
                       <ArrowRight
-                        className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`}
+                        className={`w-3.5 h-3.5 shrink-0 ${isRtl ? 'rotate-180' : ''}`}
                         aria-hidden="true"
                       />
                     </a>
                     <Link
                       to="/sejours?popular=1"
-                      className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-6 py-3.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-200/85 bg-white/95 backdrop-blur-xs hover:bg-white active:scale-[0.99] px-4 h-[39px] min-[390px]:h-[41px] text-[12px] min-[390px]:text-[12.5px] font-semibold text-slate-900 shadow-[0_2px_8px_rgba(15,23,42,0.07)] transition-all whitespace-nowrap"
                     >
-                      {lang === 'ar' ? homepage.hero.secondaryCtaAr : homepage.hero.secondaryCtaFr}
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                      <span>
+                        {lang === 'ar' ? homepage.hero.secondaryCtaAr : homepage.hero.secondaryCtaFr}
+                      </span>
                     </Link>
                   </div>
 
-                  {homepage.trustStats.length > 0 && (
-                    <div className="mt-9 pt-7 border-t border-slate-200/80 grid grid-cols-3 gap-6 max-w-lg">
-                      {homepage.trustStats.map((stat) => (
-                        <div key={stat.id}>
-                          <p className="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">
-                            {stat.value}
-                          </p>
-                          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                            {lang === 'ar' ? stat.labelAr : stat.labelFr}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {data.categories.length > 0 && (
-                    <div className="mt-8">
-                      <p className="text-xs font-semibold text-slate-500 mb-2.5">
-                        {t.hero.exploreByUniverse}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {data.categories.map((cat) => (
-                          <Link
-                            key={cat.id}
-                            to={`/sejours?category=${encodeURIComponent(cat.slug)}`}
-                            className="px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-700 hover:border-[#2D73A5] hover:text-[#2D73A5] hover:bg-white transition-colors whitespace-nowrap"
-                          >
-                            {lang === 'ar' ? cat.nameAr : cat.nameFr}
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
+                  {/* Subtle Handwritten-Style Italic Tagline (single line on standard mobile) */}
+                  {(homepage.hero.taglineFr || homepage.hero.taglineAr) && (
+                    <p
+                      className={`mt-2.5 text-[11px] leading-[1.35] text-slate-600 max-w-full ${
+                        lang === 'ar'
+                          ? 'italic font-normal'
+                          : 'font-serif italic font-normal tracking-[0.015em]'
+                      }`}
+                    >
+                      {lang === 'ar' ? homepage.hero.taglineAr : homepage.hero.taglineFr}
+                    </p>
                   )}
                 </div>
-
-                {currentHeroTrip && (
-                  <div className="flex flex-col">
-                    <div className="relative flex-1 min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-900">
-                      <SmartImage
-                        src={currentHeroTrip.coverImageUrl}
-                        alt={lang === 'ar' ? currentHeroTrip.titleAr : currentHeroTrip.titleFr}
-                        priority
-                        className="w-full h-full object-cover"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-slate-950/20"
-                      />
-
-                      {heroTrips.length > 1 && (
-                        <div className="absolute top-4 inset-x-4 flex items-center justify-between">
-                          <span className="text-xs font-semibold text-white/90 bg-slate-950/55 px-3 py-1 rounded-md">
-                            {t.hero.featuredLabel}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              aria-label="Séjour précédent"
-                              onClick={() =>
-                                setHeroSlideIdx(
-                                  (i) => (i - 1 + heroTrips.length) % heroTrips.length,
-                                )
-                              }
-                              className="w-9 h-9 rounded-full bg-white/90 text-slate-900 flex items-center justify-center hover:bg-white transition-colors cursor-pointer"
-                            >
-                              <ChevronLeft className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Séjour suivant"
-                              onClick={() => setHeroSlideIdx((i) => (i + 1) % heroTrips.length)}
-                              className="w-9 h-9 rounded-full bg-white/90 text-slate-900 flex items-center justify-center hover:bg-white transition-colors cursor-pointer"
-                            >
-                              <ChevronRight className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="absolute bottom-0 inset-x-0 p-6 text-white">
-                        <p className="text-xs font-medium text-sky-200 mb-1.5">
-                          {lang === 'ar'
-                            ? currentHeroTrip.locationLabelAr
-                            : currentHeroTrip.locationLabelFr}
-                        </p>
-                        <h2 className="text-xl sm:text-2xl font-bold leading-snug line-clamp-2">
-                          {lang === 'ar' ? currentHeroTrip.titleAr : currentHeroTrip.titleFr}
-                        </h2>
-                        <p className="mt-2 text-sm text-slate-200 line-clamp-2">
-                          {lang === 'ar'
-                            ? currentHeroTrip.shortDescriptionAr
-                            : currentHeroTrip.shortDescriptionFr}
-                        </p>
-                        <div className="mt-4 pt-4 border-t border-white/15 flex items-center justify-between gap-4">
-                          <div className="tabular-nums">
-                            <span className="text-xs text-slate-300 block">
-                              {t.hero.fromPrice}
-                            </span>
-                            <span className="text-xl font-extrabold">
-                              {currentHeroTrip.startingPrice} {currentHeroTrip.currency}
-                            </span>
-                          </div>
-                          <Link
-                            to={`/sejours/${currentHeroTrip.slug}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-slate-900 hover:bg-slate-100 transition-colors whitespace-nowrap"
-                          >
-                            <span>{t.hero.viewTrip}</span>
-                            <ArrowRight
-                              className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`}
-                              aria-hidden="true"
-                            />
-                          </Link>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
 
+              {/* White Mobile Search & Filters Card directly beneath Hero */}
+              <MobileHeroSearchPanel />
+            </div>
+
+            <div className="max-w-7xl mx-auto px-4 sm:px-6">
               {/* Desktop Hero Layout — Unified Background & Aligned Card (Top=Headline, Bottom=Row 1 Categories) */}
               <div className="hidden lg:grid lg:grid-cols-[minmax(0,56.5%)_minmax(0,40.5%)] lg:justify-between lg:items-start lg:gap-6 xl:gap-8">
                 {/* Left Column (~56.5%) */}
@@ -762,7 +806,11 @@ export const HomePage: React.FC = () => {
           catMap.set(c.slug, lang === 'ar' ? c.nameAr : c.nameFr);
         }
 
-        const bannerSurface = activeTravelSections.length % 2 === 0 ? 'bg-white' : 'bg-[#F8FAFC]';
+        const standardCount = activeTravelSections.filter(
+          (sec) => !isFeaturedHighlightSection(sec),
+        ).length;
+        const bannerSurface = standardCount % 2 === 0 ? 'bg-white' : 'bg-[#F8FAFC]';
+        let standardIdx = 0;
 
         return (
           <div
@@ -770,15 +818,23 @@ export const HomePage: React.FC = () => {
             id="sejours"
             className="divide-y divide-slate-200/75 border-t border-b border-slate-200/75"
           >
-            {activeTravelSections.map((section, idx) => (
-              <TravelSectionCarousel
-                key={section.id}
-                section={section}
-                allTrips={data.trips}
-                categoryMap={catMap}
-                surface={idx % 2 === 0 ? 'white' : 'slate'}
-              />
-            ))}
+            {activeTravelSections.map((section) => {
+              const isFeat = isFeaturedHighlightSection(section);
+              const surface = isFeat
+                ? 'white'
+                : standardIdx++ % 2 === 0
+                  ? 'white'
+                  : 'slate';
+              return (
+                <TravelSectionCarousel
+                  key={section.id}
+                  section={section}
+                  allTrips={data.trips}
+                  categoryMap={catMap}
+                  surface={surface}
+                />
+              );
+            })}
 
             {/* Quick All-Trips Explore Banner linking to dedicated /sejours catalog */}
             <div className={`${bannerSurface} py-12 sm:py-14`}>
@@ -1174,7 +1230,7 @@ export const HomePage: React.FC = () => {
         const instagramProfileUrl = getValidInstagramUrl(settings?.instagramUrl);
         return (
           <section key="instagram_gallery" className="py-16 sm:py-[72px] bg-white border-t border-slate-100">
-            <div className="max-w-5xl mx-auto px-4 sm:px-6">
+            <div className="max-w-[1220px] mx-auto px-4 sm:px-6">
               <div className="text-center max-w-2xl mx-auto mb-9">
                 <div className="mb-2.5 flex justify-center">
                   {instagramProfileUrl ? (
@@ -1201,7 +1257,7 @@ export const HomePage: React.FC = () => {
                 <p className="mt-2.5 text-sm text-slate-500">{t.gallery.subtitle}</p>
               </div>
 
-              <div className="flex overflow-x-auto snap-x snap-mandatory gap-3.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:grid lg:grid-cols-6 lg:gap-3.5 lg:overflow-visible lg:pb-0">
+              <div className="flex overflow-x-auto overscroll-x-contain snap-x snap-mandatory gap-2.5 pb-2 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 lg:pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {data.gallery.map((item) => {
                   const tileHref = getValidInstagramUrl(item.instagramLink) || instagramProfileUrl;
                   const caption = lang === 'ar' ? item.captionAr : item.captionFr;
@@ -1219,7 +1275,8 @@ export const HomePage: React.FC = () => {
                       <SmartImage
                         src={item.thumbnailUrl || item.imageUrl}
                         alt={caption}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        sizes="(max-width: 639px) 196px, (max-width: 1023px) 208px, 188px"
+                        className="w-full h-full object-cover object-center transition-transform duration-300 motion-reduce:transition-none group-hover:scale-[1.03]"
                       />
                       <span
                         aria-hidden="true"
@@ -1272,7 +1329,7 @@ export const HomePage: React.FC = () => {
                   );
 
                   const tileClasses =
-                    'group relative shrink-0 w-[160px] sm:w-[172px] lg:w-auto aspect-square snap-start rounded-[10px] overflow-hidden bg-slate-100 block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2';
+                    'group relative shrink-0 w-[196px] sm:w-[208px] lg:w-[max(182px,calc((100%-50px)/6))] aspect-square snap-start first:ms-auto last:me-auto rounded-[10px] overflow-hidden bg-slate-100 block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2';
 
                   const interactionHandlers = {
                     'data-gallery-tile': item.id,

@@ -18,6 +18,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  MapPin,
   Menu,
   MessageSquareQuote,
   Navigation,
@@ -35,6 +36,7 @@ import type {
   ActivityLog,
   AdminUserRecord,
   BookingRequest,
+  DepartureCityRecord,
   Destination,
   EmailTemplatesConfig,
   FaqItem,
@@ -46,6 +48,7 @@ import type {
   IntegrationStatus,
   LegalPage,
   MediaAsset,
+  MeetingPointRecord,
   PrivateTripRequest,
   SiteAnalytics,
   SiteSettings,
@@ -56,6 +59,7 @@ import type {
 } from '../types/smartorga';
 import { AdminAuthProvider, useAdminAuth } from './AdminAuthContext';
 import { AdminBookingsTab } from './AdminBookingsTab';
+import { AdminDepartureLibraryTab } from './AdminDepartureLibraryTab';
 import {
   AdminCategoriesTab,
   AdminHomepageTab,
@@ -104,6 +108,8 @@ interface AdminOverviewPayload {
   legalPages: LegalPage[];
   bookings: BookingRequest[];
   privateRequests: PrivateTripRequest[];
+  departureCitiesLibrary?: DepartureCityRecord[];
+  meetingPointsLibrary?: MeetingPointRecord[];
   activityLogs: ActivityLog[];
 }
 
@@ -187,6 +193,12 @@ const AdminShellInner: React.FC = () => {
           badge: payload?.travelSections.filter((s) => s.isActive).length || 0,
         },
         { key: 'categories', labelFr: 'Catégories & Destinations', labelAr: 'الفئات والوجهات', icon: FolderTree },
+        {
+          key: 'departure-library',
+          labelFr: 'Villes & Points de rencontre',
+          labelAr: 'مدن ونقاط التجمع',
+          icon: MapPin,
+        },
         {
           key: 'bookings',
           labelFr: 'Demandes de réservation',
@@ -427,6 +439,8 @@ const AdminShellInner: React.FC = () => {
                   travelSections={payload.travelSections}
                   settings={payload.settings}
                   bookings={payload.bookings}
+                  departureCitiesLibrary={payload.departureCitiesLibrary || []}
+                  meetingPointsLibrary={payload.meetingPointsLibrary || []}
                   onRefresh={handleRefreshAll}
                   onNotify={notify}
                 />
@@ -446,6 +460,17 @@ const AdminShellInner: React.FC = () => {
                 <AdminCategoriesTab
                   categories={payload.categories}
                   destinations={payload.destinations}
+                  onRefresh={handleRefreshAll}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === 'departure-library' && (
+                <AdminDepartureLibraryTab
+                  cities={payload.departureCitiesLibrary || []}
+                  meetingPoints={payload.meetingPointsLibrary || []}
+                  trips={payload.trips}
+                  bookings={payload.bookings}
                   onRefresh={handleRefreshAll}
                   onNotify={notify}
                 />
@@ -527,6 +552,7 @@ const AdminShellInner: React.FC = () => {
                   {contentSubTab === 'homepage' ? (
                     <AdminHomepageTab
                       homepage={payload.homepage}
+                      media={payload.media}
                       onRefresh={handleRefreshAll}
                       onNotify={notify}
                     />

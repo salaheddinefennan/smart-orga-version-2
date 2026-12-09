@@ -97,9 +97,13 @@ export const DepartureDatePicker: React.FC<DepartureDatePickerProps> = ({
 
   const monthNames = getMonthNames(lang);
   const weekdayLabels = getWeekdayLabels(lang);
+  const isSchedulePaused = Boolean(
+    departureSchedule?.mode === 'recurring_weekly' && departureSchedule.isPaused,
+  );
+  const effectiveAvailable = isTripAvailable && !isSchedulePaused;
   const scheduledSet = useMemo(
-    () => new Set(isTripAvailable ? scheduledDates : []),
-    [isTripAvailable, scheduledDates],
+    () => new Set(effectiveAvailable ? scheduledDates : []),
+    [effectiveAvailable, scheduledDates],
   );
 
   const yearOptions = useMemo(() => {
@@ -222,13 +226,13 @@ export const DepartureDatePicker: React.FC<DepartureDatePickerProps> = ({
   };
 
   const quickScheduledDates = useMemo(() => {
-    if (!isTripAvailable) return [];
+    if (!effectiveAvailable) return [];
     const available = scheduledDates.filter((iso) => {
       if (typeof maxCapacity !== 'number' || maxCapacity <= 0) return true;
       return !getDepartureSeatStats(maxCapacity, departureOccupancy, iso).isFull;
     });
     return available.slice(0, 4);
-  }, [isTripAvailable, scheduledDates, maxCapacity, departureOccupancy]);
+  }, [effectiveAvailable, scheduledDates, maxCapacity, departureOccupancy]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -355,7 +359,11 @@ export const DepartureDatePicker: React.FC<DepartureDatePickerProps> = ({
               }
               const isSelected = selectedIso === cell.iso;
               const isToday = cell.iso === today.iso;
-              const isScheduled = scheduledSet.has(cell.iso);
+              const isScheduled =
+                effectiveAvailable &&
+                (departureSchedule
+                  ? isIsoMatchingSchedule(departureSchedule, cell.iso, today.iso)
+                  : scheduledSet.has(cell.iso));
 
               return (
                 <button
@@ -390,9 +398,9 @@ export const DepartureDatePicker: React.FC<DepartureDatePickerProps> = ({
           </div>
 
           {/* Footer: Trip availability / scheduled departures */}
-          {(quickScheduledDates.length > 0 || !isTripAvailable) && (
+          {(quickScheduledDates.length > 0 || !effectiveAvailable) && (
             <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-2">
-              {!isTripAvailable ? (
+              {!effectiveAvailable ? (
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
                   {t.bookingForm.availabilityOnRequest}
                 </p>
