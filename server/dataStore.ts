@@ -16,6 +16,7 @@ import {
   createDefaultFeaturedSection,
   createDefaultHeaderNav,
   createDefaultImageOptimization,
+  createDefaultRegions,
   createDefaultTravelSections,
   createInitialSeedData,
   type PersistentDatabase,
@@ -29,6 +30,7 @@ let cachedDb: PersistentDatabase | null = null;
 
 import {
   DEFAULT_DEPARTURE_CITIES,
+  DEFAULT_REGIONS,
   extractDurationNumbersFromText,
   getOrderedDestinations,
   inferScheduleFromLegacyTrip,
@@ -102,8 +104,70 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
     );
     mutated = true;
   }
+  if (!Array.isArray(db.regions) || db.regions.length === 0) {
+    db.regions = createDefaultRegions();
+    mutated = true;
+  } else {
+    const seenKeys = new Set<string>();
+    const deduped = [];
+    for (let idx = 0; idx < db.regions.length; idx += 1) {
+      const reg = db.regions[idx];
+      const normKey = typeof reg?.key === 'string' ? reg.key.trim().toLowerCase() : '';
+      if (!normKey || seenKeys.has(normKey)) {
+        mutated = true;
+        continue;
+      }
+      seenKeys.add(normKey);
+      if (reg.key !== normKey || typeof reg.sortOrder !== 'number') {
+        mutated = true;
+      }
+      deduped.push({
+        ...reg,
+        key: normKey,
+        isVisible: reg.isVisible !== false,
+        sortOrder: typeof reg.sortOrder === 'number' ? reg.sortOrder : idx + 1,
+      });
+    }
+    if (deduped.length === 0) {
+      db.regions = createDefaultRegions();
+      mutated = true;
+    } else if (deduped.length !== db.regions.length) {
+      db.regions = deduped;
+    }
+  }
   if (Array.isArray(db.trips)) {
+    const knownRegionKeys = new Set(db.regions.map((r) => r.key.toLowerCase()));
     db.trips.forEach((trip, index) => {
+      if (!trip.regionKey || !trip.regionKey.trim()) {
+        const matchedDest = (db.destinations || []).find(
+          (d) => d.slug === trip.destinationSlug,
+        );
+        trip.regionKey = (matchedDest?.regionKey || 'atlas').trim().toLowerCase();
+        mutated = true;
+      } else {
+        const normReg = trip.regionKey.trim().toLowerCase();
+        if (trip.regionKey !== normReg) {
+          trip.regionKey = normReg;
+          mutated = true;
+        }
+      }
+      if (!knownRegionKeys.has(trip.regionKey)) {
+        const canonical = DEFAULT_REGIONS.find((r) => r.key === trip.regionKey);
+        db.regions.push(
+          canonical
+            ? { ...canonical, sortOrder: db.regions.length + 1 }
+            : {
+                id: `reg-${trip.regionKey}`,
+                key: trip.regionKey,
+                nameFr: trip.regionKey,
+                nameAr: trip.regionKey,
+                isVisible: true,
+                sortOrder: db.regions.length + 1,
+              },
+        );
+        knownRegionKeys.add(trip.regionKey);
+        mutated = true;
+      }
       if (trip.imageDisplayMode === undefined) {
         trip.imageDisplayMode = 'cover';
         mutated = true;
@@ -191,6 +255,80 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
     if (typeof db.homepage.hero.mobileHeroPositionY !== 'number') {
       db.homepage.hero.mobileHeroPositionY = 50;
       mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayEnabledFr !== 'boolean') {
+      db.homepage.hero.mobileHeroOverlayEnabledFr = true;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayOpacityFr !== 'number') {
+      db.homepage.hero.mobileHeroOverlayOpacityFr = 52;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayPosXFr !== 'number') {
+      db.homepage.hero.mobileHeroOverlayPosXFr = 16;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayPosYFr !== 'number') {
+      db.homepage.hero.mobileHeroOverlayPosYFr = 38;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlaySizeFr !== 'number') {
+      db.homepage.hero.mobileHeroOverlaySizeFr = 58;
+      mutated = true;
+    }
+    if (db.homepage.hero.mobileHeroImageUrlAr === undefined) {
+      db.homepage.hero.mobileHeroImageUrlAr = '';
+      mutated = true;
+    }
+    if (db.homepage.hero.mobileHeroPreviousImageUrlAr === undefined) {
+      db.homepage.hero.mobileHeroPreviousImageUrlAr = '';
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroPositionXAr !== 'number') {
+      db.homepage.hero.mobileHeroPositionXAr = db.homepage.hero.mobileHeroPositionX;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroPositionYAr !== 'number') {
+      db.homepage.hero.mobileHeroPositionYAr = db.homepage.hero.mobileHeroPositionY;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayEnabledAr !== 'boolean') {
+      db.homepage.hero.mobileHeroOverlayEnabledAr = true;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayOpacityAr !== 'number') {
+      db.homepage.hero.mobileHeroOverlayOpacityAr = 52;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayPosXAr !== 'number') {
+      db.homepage.hero.mobileHeroOverlayPosXAr = 84;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlayPosYAr !== 'number') {
+      db.homepage.hero.mobileHeroOverlayPosYAr = 38;
+      mutated = true;
+    }
+    if (typeof db.homepage.hero.mobileHeroOverlaySizeAr !== 'number') {
+      db.homepage.hero.mobileHeroOverlaySizeAr = 58;
+      mutated = true;
+    }
+    const legacyBlurKeys = [
+      'mobileHeroBlurEnabledFr',
+      'mobileHeroBlurIntensityFr',
+      'mobileHeroBlurPosXFr',
+      'mobileHeroBlurPosYFr',
+      'mobileHeroBlurSizeFr',
+      'mobileHeroBlurEnabledAr',
+      'mobileHeroBlurIntensityAr',
+      'mobileHeroBlurPosXAr',
+      'mobileHeroBlurPosYAr',
+      'mobileHeroBlurSizeAr',
+    ] as const;
+    for (const key of legacyBlurKeys) {
+      if (key in db.homepage.hero) {
+        delete (db.homepage.hero as Record<string, unknown>)[key];
+        mutated = true;
+      }
     }
   }
   return mutated;

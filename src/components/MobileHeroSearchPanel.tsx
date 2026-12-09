@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown,
   Compass,
   MapPin,
   RotateCcw,
@@ -9,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useSite } from '../context/SiteContext';
 import { sortTripsList } from '../lib/travelSections';
+import { DEFAULT_REGIONS } from '../lib/tripScheduling';
 import type { Trip } from '../types/smartorga';
 import { TripCard } from './TripCard';
 
@@ -20,10 +20,12 @@ export const MobileHeroSearchPanel: React.FC = () => {
   const { lang, isRtl, t, data, trackEvent } = useSite();
   const trips = data?.trips || [];
   const categories = data?.categories || [];
-  const destinations = data?.destinations || [];
+  const regions = useMemo(
+    () => (data?.regions && data.regions.length > 0 ? data.regions : DEFAULT_REGIONS),
+    [data?.regions],
+  );
 
   const [keyword, setKeyword] = useState('');
-  const [destinationSlug, setDestinationSlug] = useState('');
   const [regionFilter, setRegionFilter] = useState<string>('all');
   const [minBudget, setMinBudget] = useState<number>(MIN_BUDGET_FLOOR);
   const [maxBudget, setMaxBudget] = useState<number | null>(null);
@@ -58,25 +60,9 @@ export const MobileHeroSearchPanel: React.FC = () => {
       if (
         regionFilter !== 'all' &&
         regionFilter !== 'popular' &&
-        trip.regionKey !== regionFilter
+        (trip.regionKey || '').toLowerCase() !== regionFilter.toLowerCase()
       ) {
         return false;
-      }
-      if (destinationSlug) {
-        const matchesPrimary = trip.destinationSlug === destinationSlug;
-        const matchesStop = (trip.destinationsList || []).some((s) => s.slug === destinationSlug);
-        const matchedCatalog = destinations.find((d) => d.slug === destinationSlug);
-        const matchesText = matchedCatalog
-          ? [
-              trip.locationLabelFr,
-              trip.locationLabelAr,
-              ...(trip.destinationsList || []).flatMap((s) => [s.nameFr, s.nameAr]),
-            ]
-              .join(' ')
-              .toLowerCase()
-              .includes(matchedCatalog.nameFr.toLowerCase())
-          : false;
-        if (!matchesPrimary && !matchesStop && !matchesText) return false;
       }
       if (trip.startingPrice < Math.max(0, minBudget)) return false;
       if (maxBudget !== null && trip.startingPrice > maxBudget) return false;
@@ -102,18 +88,16 @@ export const MobileHeroSearchPanel: React.FC = () => {
     });
 
     return sortTripsList(matched, regionFilter === 'popular' ? 'popular' : 'newest');
-  }, [trips, destinations, keyword, regionFilter, destinationSlug, minBudget, maxBudget]);
+  }, [trips, keyword, regionFilter, minBudget, maxBudget]);
 
   const isBudgetFiltered = minBudget > MIN_BUDGET_FLOOR || maxBudget !== null;
   const hasActiveFilters =
     Boolean(keyword.trim()) ||
-    Boolean(destinationSlug) ||
     regionFilter !== 'all' ||
     isBudgetFiltered;
 
   const resetAll = () => {
     setKeyword('');
-    setDestinationSlug('');
     setRegionFilter('all');
     setMinBudget(MIN_BUDGET_FLOOR);
     setMaxBudget(null);
@@ -232,11 +216,10 @@ export const MobileHeroSearchPanel: React.FC = () => {
   const regionButtons: { key: string; label: string }[] = [
     { key: 'all', label: t.search.regions.all },
     { key: 'popular', label: t.search.regions.popular },
-    { key: 'north', label: t.search.regions.north },
-    { key: 'south', label: t.search.regions.south },
-    { key: 'atlas', label: t.search.regions.atlas },
-    { key: 'desert', label: t.search.regions.desert },
-    { key: 'abroad', label: t.search.regions.abroad },
+    ...regions.map((r) => ({
+      key: r.key,
+      label: lang === 'ar' ? r.nameAr : r.nameFr,
+    })),
   ];
 
   const searchPlaceholder =
@@ -245,13 +228,13 @@ export const MobileHeroSearchPanel: React.FC = () => {
       : 'Ex : Bivouac, Cascades, Kitesurf, Trek...';
 
   return (
-    <div data-mobile-search-panel className="relative z-10 -mt-3 pb-6">
-      <div className="w-[calc(100%-32px)] sm:w-[calc(100%-48px)] max-w-2xl mx-auto box-border bg-white rounded-2xl border border-slate-200/85 p-3.5 sm:p-4 shadow-[0_6px_26px_-8px_rgba(15,23,42,0.1)] space-y-3">
+    <div data-mobile-search-panel className="relative z-10 -mt-1 pb-6">
+      <div className="w-[calc(100%-24px)] sm:w-[calc(100%-48px)] max-w-2xl mx-auto box-border bg-white rounded-2xl border border-[#E6ECF2] p-3.5 sm:p-4 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.08)] space-y-3">
         {/* A. Search Input */}
         <div className="relative w-full">
           <Search
             className={`w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none ${
-              keyword.trim() ? 'text-[#2D73A5]' : 'text-slate-400'
+              keyword.trim() ? 'text-[#2D73A5]' : 'text-[#94A3B8]'
             }`}
             aria-hidden="true"
           />
@@ -262,58 +245,63 @@ export const MobileHeroSearchPanel: React.FC = () => {
             onChange={(e) => setKeyword(e.target.value)}
             placeholder={searchPlaceholder}
             aria-label={t.search.keywordLabel}
-            className={`w-full box-border h-[44px] rounded-xl border ps-9.5 pe-3 text-[13px] min-[390px]:text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#2D73A5] focus:outline-none transition-colors ${
+            className={`w-full box-border h-[44px] rounded-xl border ps-10 pe-3.5 text-[13px] text-slate-900 placeholder:text-[#94A3B8] focus:bg-white focus:border-[#2D73A5] focus:outline-none transition-colors ${
               keyword.trim()
                 ? 'border-[#2D73A5]/60 bg-[#EEF5FA]/45 font-medium'
-                : 'border-slate-200 bg-white'
+                : 'border-[#E3EAF2] bg-[#F9FBFD]'
             }`}
           />
         </div>
 
-        {/* B. Destination Selector & Price Filter Button */}
-        <div className="flex items-center gap-2 max-[339px]:flex-wrap">
+        {/* B. Region Selector & Price Filter Button */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
           <div className="relative flex-1 min-w-0">
             <MapPin
-              className={`w-3.5 h-3.5 min-[414px]:w-4 min-[414px]:h-4 absolute top-1/2 -translate-y-1/2 start-2.5 min-[414px]:start-3 pointer-events-none ${
-                destinationSlug ? 'text-[#2D73A5]' : 'text-slate-400'
+              className={`w-4 h-4 absolute top-1/2 -translate-y-1/2 start-2.5 sm:start-3 pointer-events-none ${
+                regionFilter !== 'all' ? 'text-[#2D73A5]' : 'text-[#94A3B8]'
               }`}
               aria-hidden="true"
             />
             <select
-              id="mobile-hero-destination-select"
+              id="mobile-hero-region-select"
               aria-label={t.search.destinationLabel}
-              value={destinationSlug}
-              onChange={(e) => setDestinationSlug(e.target.value)}
-              className={`w-full box-border h-[44px] rounded-xl border ps-7 min-[414px]:ps-8 pe-6 min-[414px]:pe-7 text-[12px] min-[414px]:text-[12.5px] sm:text-[13px] text-slate-800 appearance-none truncate focus:bg-white focus:border-[#2D73A5] focus:outline-none transition-colors ${
-                destinationSlug
+              value={regionFilter}
+              onChange={(e) => setRegionFilter(e.target.value)}
+              className={`w-full box-border h-[42px] rounded-xl border ps-8 sm:ps-9 pe-6 sm:pe-7 text-[13px] text-slate-800 appearance-none truncate focus:bg-white focus:border-[#2D73A5] focus:outline-none transition-colors ${
+                regionFilter !== 'all'
                   ? 'border-[#2D73A5]/60 bg-[#EEF5FA]/45 font-semibold'
-                  : 'border-slate-200 bg-white font-medium'
+                  : 'border-[#E3EAF2] bg-[#F9FBFD] font-medium'
               }`}
             >
-              <option value="">{t.search.allDestinations}</option>
-              {destinations.map((d) => (
-                <option key={d.id} value={d.slug}>
-                  {lang === 'ar' ? d.nameAr : d.nameFr}
+              <option value="all">{t.search.allDestinations}</option>
+              <option value="popular">{t.search.regions.popular}</option>
+              {regions.map((r) => (
+                <option key={r.id} value={r.key}>
+                  {lang === 'ar' ? r.nameAr : r.nameFr}
                 </option>
               ))}
             </select>
-            <ChevronDown
-              className="w-3.5 h-3.5 text-slate-500 absolute top-1/2 -translate-y-1/2 end-2 min-[414px]:end-2.5 pointer-events-none"
+            <svg
+              viewBox="0 0 10 7"
+              fill="currentColor"
               aria-hidden="true"
-            />
+              className="w-2.5 h-2 text-[#7B99B8] absolute top-1/2 -translate-y-1/2 end-2.5 sm:end-3 pointer-events-none"
+            >
+              <path d="M1 1.2L5 5.8L9 1.2H1Z" />
+            </svg>
           </div>
 
           <button
             type="button"
             onClick={() => setShowPriceFilter((prev) => !prev)}
             aria-expanded={showPriceFilter}
-            className={`h-[44px] px-2.5 min-[414px]:px-3 rounded-xl border text-[12px] min-[414px]:text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 max-[339px]:w-full transition-colors cursor-pointer ${
+            className={`h-[42px] px-3 sm:px-3.5 rounded-xl border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               showPriceFilter || isBudgetFiltered
                 ? 'border-[#2D73A5] bg-[#EEF5FA] text-[#1D557D]'
-                : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 active:bg-slate-100'
+                : 'border-[#E3EAF2] bg-[#F9FBFD] text-slate-800 hover:bg-slate-50 active:bg-slate-100'
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#2D73A5] shrink-0" aria-hidden="true" />
+            <SlidersHorizontal className="w-4 h-4 text-[#2D73A5] shrink-0" aria-hidden="true" />
             <span>{lang === 'ar' ? 'تصفية بالسعر' : 'Filtrer par prix'}</span>
           </button>
         </div>
@@ -425,12 +413,12 @@ export const MobileHeroSearchPanel: React.FC = () => {
           </div>
         )}
 
-        {/* C. Primary Category / Region Filter Chips */}
-        <div className="pt-2.5 border-t border-slate-100">
+        {/* C. Primary Region Filter Chips */}
+        <div className="mt-3.5 pt-3.5 border-t border-slate-100">
           <div
-            className="flex flex-wrap items-center gap-1 min-[390px]:gap-1.5 sm:gap-2"
+            className="flex flex-wrap items-center gap-1.5 sm:gap-2"
             role="group"
-            aria-label={lang === 'ar' ? 'تصفيات الوجهات' : 'Filtres par région'}
+            aria-label={lang === 'ar' ? 'تصفيات المناطق' : 'Filtres par région'}
           >
             {regionButtons.map((btn) => {
               const active = regionFilter === btn.key;
@@ -440,10 +428,10 @@ export const MobileHeroSearchPanel: React.FC = () => {
                   type="button"
                   onClick={() => setRegionFilter(btn.key)}
                   aria-pressed={active}
-                  className={`px-2.5 sm:px-3 py-1.5 min-h-[32px] rounded-full text-[11px] sm:text-xs font-semibold leading-none transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 min-[400px]:px-3 py-1.5 min-h-[30px] min-[400px]:min-h-[32px] rounded-full text-[11px] min-[375px]:text-[11.5px] min-[400px]:text-[12px] leading-none transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#2D73A5] text-white shadow-xs'
-                      : 'bg-[#F4F7FA] text-slate-700 hover:bg-[#E7EFF7] active:bg-slate-200'
+                      ? 'bg-[#2D73A5] text-white font-semibold'
+                      : 'bg-[#F3F6FA] text-slate-700 font-medium hover:bg-[#E7EFF7] active:bg-slate-200'
                   }`}
                 >
                   {btn.label}
@@ -454,7 +442,7 @@ export const MobileHeroSearchPanel: React.FC = () => {
         </div>
 
         {/* D. Results Count + Optional Reset */}
-        <div className="pt-1 flex items-center justify-between gap-2">
+        <div className="pt-1.5 flex items-center justify-between gap-2">
           {hasActiveFilters ? (
             <button
               type="button"
@@ -468,8 +456,8 @@ export const MobileHeroSearchPanel: React.FC = () => {
             <span />
           )}
 
-          <p className="ms-auto text-end text-[13px] text-slate-600 tabular-nums">
-            <strong className="font-extrabold text-slate-950">{filteredTrips.length}</strong>{' '}
+          <p className="ms-auto text-end text-[12.5px] text-slate-500 tabular-nums">
+            <strong className="font-bold text-slate-950">{filteredTrips.length}</strong>{' '}
             <span>{t.search.tripsFound}</span>
           </p>
         </div>

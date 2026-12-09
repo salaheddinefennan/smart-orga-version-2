@@ -39,7 +39,6 @@ import {
 import type {
   BookingRequest,
   DepartureCityRecord,
-  Destination,
   MeetingPointRecord,
   TripDepartureMode,
   TripDepartureSchedule,
@@ -52,19 +51,16 @@ import type {
 
 interface MultiDestinationBuilderProps {
   stops: TripDestinationStop[];
-  catalogDestinations: Destination[];
   onChange: (nextStops: TripDestinationStop[]) => void;
   isAr: boolean;
 }
 
 export const MultiDestinationBuilder: React.FC<MultiDestinationBuilderProps> = ({
   stops,
-  catalogDestinations,
   onChange,
   isAr,
 }) => {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
-  const [selectedCatalogSlug, setSelectedCatalogSlug] = useState('');
 
   const ordered = useMemo(
     () => [...stops].sort((a, b) => a.sortOrder - b.sortOrder),
@@ -88,22 +84,6 @@ export const MultiDestinationBuilder: React.FC<MultiDestinationBuilderProps> = (
       sortOrder: ordered.length,
     };
     onChange(normalizeStops([...ordered, newStop]));
-  };
-
-  const addCatalogStop = (slug: string) => {
-    if (!slug) return;
-    const cat = catalogDestinations.find((d) => d.slug === slug);
-    if (!cat) return;
-    const newStop: TripDestinationStop = {
-      id: `stop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      slug: cat.slug,
-      nameFr: cat.nameFr,
-      nameAr: cat.nameAr,
-      isPrimary: ordered.length === 0,
-      sortOrder: ordered.length,
-    };
-    onChange(normalizeStops([...ordered, newStop]));
-    setSelectedCatalogSlug('');
   };
 
   const updateStop = (idx: number, patch: Partial<TripDestinationStop>) => {
@@ -150,20 +130,6 @@ export const MultiDestinationBuilder: React.FC<MultiDestinationBuilderProps> = (
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {catalogDestinations.length > 0 && (
-            <select
-              value={selectedCatalogSlug}
-              onChange={(e) => addCatalogStop(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
-            >
-              <option value="">{isAr ? '+ إضافة من الكتالوج...' : '+ Depuis le catalogue...'}</option>
-              {catalogDestinations.map((d) => (
-                <option key={d.id} value={d.slug}>
-                  {isAr ? d.nameAr : d.nameFr}
-                </option>
-              ))}
-            </select>
-          )}
           <button
             type="button"
             onClick={addBlankStop}
@@ -237,7 +203,7 @@ export const MultiDestinationBuilder: React.FC<MultiDestinationBuilderProps> = (
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
                 <input
                   type="text"
                   placeholder="Destination (FR) ex : Tanger *"
@@ -253,18 +219,6 @@ export const MultiDestinationBuilder: React.FC<MultiDestinationBuilderProps> = (
                   onChange={(e) => updateStop(idx, { nameAr: e.target.value })}
                   className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white"
                 />
-                <select
-                  value={stop.slug || ''}
-                  onChange={(e) => updateStop(idx, { slug: e.target.value || undefined })}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white text-slate-700"
-                >
-                  <option value="">{isAr ? 'ربط بفلتر البحث (اختياري)' : 'Filtre catalogue (optionnel)'}</option>
-                  {catalogDestinations.map((d) => (
-                    <option key={d.id} value={d.slug}>
-                      {isAr ? d.nameAr : d.nameFr}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               <div className="flex items-center gap-1 justify-end shrink-0">

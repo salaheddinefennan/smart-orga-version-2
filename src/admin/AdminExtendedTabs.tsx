@@ -32,6 +32,7 @@ import {
 import { SmartImage } from '../components/SmartImage';
 import { useSite } from '../context/SiteContext';
 import { optimizeImageForUpload } from '../lib/imageOptimizer';
+import { DEFAULT_REGIONS } from '../lib/tripScheduling';
 import { getValidInstagramUrl, isSafeHttpOrRelativeUrl } from '../lib/validation';
 import { MediaPickerModal } from './MediaPickerModal';
 import type {
@@ -52,6 +53,7 @@ import type {
   SiteAnalytics,
   SiteSettings,
   Trip,
+  TripRegion,
 } from '../types/smartorga';
 import { useAdminAuth } from './AdminAuthContext';
 
@@ -1551,11 +1553,12 @@ export const AdminSeoTab: React.FC<{
 export const AdminAnalyticsTab: React.FC<{
   analytics: SiteAnalytics;
   trips: Trip[];
-  destinations: Destination[];
+  regions?: TripRegion[];
+  destinations?: Destination[];
   travelSections: HomepageTravelSection[];
   bookings: BookingRequest[];
   privateRequests: PrivateTripRequest[];
-}> = ({ analytics, trips, destinations, travelSections, bookings, privateRequests }) => {
+}> = ({ analytics, trips, regions = [], travelSections, bookings, privateRequests }) => {
   const { lang } = useSite();
   const isAr = lang === 'ar';
 
@@ -1569,19 +1572,22 @@ export const AdminAnalyticsTab: React.FC<{
     [trips],
   );
 
-  const popularDestinations = useMemo(() => {
+  const popularRegions = useMemo(() => {
+    const activeRegions = regions && regions.length > 0 ? regions : DEFAULT_REGIONS;
     const counts = new Map<string, number>();
     for (const tr of trips) {
-      counts.set(tr.destinationSlug, (counts.get(tr.destinationSlug) || 0) + (tr.viewCount || 0));
+      const k = (tr.regionKey || '').trim().toLowerCase();
+      if (!k) continue;
+      counts.set(k, (counts.get(k) || 0) + (tr.viewCount || 0));
     }
-    return destinations
-      .map((d) => ({
-        id: d.id,
-        name: isAr ? d.nameAr : d.nameFr,
-        views: counts.get(d.slug) || 0,
+    return activeRegions
+      .map((r) => ({
+        id: r.id,
+        name: isAr ? r.nameAr : r.nameFr,
+        views: counts.get(r.key.toLowerCase()) || 0,
       }))
       .sort((a, b) => b.views - a.views);
-  }, [trips, destinations, isAr]);
+  }, [trips, regions, isAr]);
 
   const topSearches = useMemo(
     () => [...(analytics.searchTerms || [])].sort((a, b) => b.count - a.count).slice(0, 10),
@@ -1647,14 +1653,14 @@ export const AdminAnalyticsTab: React.FC<{
           </div>
         </div>
 
-        {/* Popular Destinations & Homepage Section Views */}
+        {/* Popular Regions & Homepage Section Views */}
         <div className="space-y-5">
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
             <h3 className="text-sm font-bold text-slate-900">
-              {isAr ? 'الوجهات الأكثر اهتماماً' : 'Destinations les plus populaires'}
+              {isAr ? 'المناطق الأكثر اهتماماً' : 'Régions les plus populaires'}
             </h3>
             <div className="space-y-2">
-              {popularDestinations.map((d) => (
+              {popularRegions.map((d) => (
                 <div key={d.id} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
                   <span className="font-medium text-slate-700">{d.name}</span>
                   <span className="font-mono-tabular font-bold text-slate-900">{d.views} {isAr ? 'مشاهدة' : 'vues'}</span>

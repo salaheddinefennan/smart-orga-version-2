@@ -12,6 +12,7 @@ import {
 import { useSite } from '../context/SiteContext';
 import { extractDurationDays, sortTripsList } from '../lib/travelSections';
 import {
+  DEFAULT_REGIONS,
   extractDurationNumbersFromText,
   getScheduledDepartureOccurrences,
 } from '../lib/tripScheduling';
@@ -21,7 +22,6 @@ import { TripCard } from './TripCard';
 interface TripSearchSectionProps {
   initialRegion?: string;
   initialCategory?: string;
-  initialDestination?: string;
   initialPopularOnly?: boolean;
   pageSize?: number;
   showHeading?: boolean;
@@ -34,7 +34,6 @@ const BUDGET_STEP = 100;
 export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
   initialRegion = 'all',
   initialCategory = '',
-  initialDestination = '',
   initialPopularOnly = false,
   pageSize = 8,
   showHeading = true,
@@ -42,10 +41,12 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
   const { lang, isRtl, t, data, trackEvent } = useSite();
   const trips = data?.trips || [];
   const categories = data?.categories || [];
-  const destinations = data?.destinations || [];
+  const regions = useMemo(
+    () => (data?.regions && data.regions.length > 0 ? data.regions : DEFAULT_REGIONS),
+    [data?.regions],
+  );
 
   const [keyword, setKeyword] = useState('');
-  const [destinationSlug, setDestinationSlug] = useState(initialDestination);
   const [categorySlug, setCategorySlug] = useState(initialCategory);
   const [regionFilter, setRegionFilter] = useState<string>(
     initialPopularOnly ? 'popular' : initialRegion,
@@ -91,27 +92,11 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
       if (
         regionFilter !== 'all' &&
         regionFilter !== 'popular' &&
-        trip.regionKey !== regionFilter
+        (trip.regionKey || '').toLowerCase() !== regionFilter.toLowerCase()
       ) {
         return false;
       }
       if (categorySlug && trip.categorySlug !== categorySlug) return false;
-      if (destinationSlug) {
-        const matchesPrimary = trip.destinationSlug === destinationSlug;
-        const matchesStop = (trip.destinationsList || []).some((s) => s.slug === destinationSlug);
-        const matchedCatalog = destinations.find((d) => d.slug === destinationSlug);
-        const matchesText = matchedCatalog
-          ? [
-              trip.locationLabelFr,
-              trip.locationLabelAr,
-              ...(trip.destinationsList || []).flatMap((s) => [s.nameFr, s.nameAr]),
-            ]
-              .join(' ')
-              .toLowerCase()
-              .includes(matchedCatalog.nameFr.toLowerCase())
-          : false;
-        if (!matchesPrimary && !matchesStop && !matchesText) return false;
-      }
       if (trip.startingPrice < Math.max(0, minBudget)) return false;
       if (maxBudget !== null && trip.startingPrice > maxBudget) return false;
 
@@ -167,11 +152,9 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
     return sortTripsList(matched, sortMode);
   }, [
     trips,
-    destinations,
     keyword,
     regionFilter,
     categorySlug,
-    destinationSlug,
     minBudget,
     maxBudget,
     durationFilter,
@@ -191,7 +174,6 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
 
   const hasActiveFilters =
     Boolean(keyword.trim()) ||
-    Boolean(destinationSlug) ||
     Boolean(categorySlug) ||
     regionFilter !== 'all' ||
     isBudgetFiltered ||
@@ -202,7 +184,6 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
 
   const resetAll = () => {
     setKeyword('');
-    setDestinationSlug('');
     setCategorySlug('');
     setRegionFilter('all');
     setMinBudget(MIN_BUDGET_FLOOR);
@@ -328,11 +309,10 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
   const regionButtons: { key: string; label: string }[] = [
     { key: 'all', label: t.search.regions.all },
     { key: 'popular', label: t.search.regions.popular },
-    { key: 'north', label: t.search.regions.north },
-    { key: 'south', label: t.search.regions.south },
-    { key: 'atlas', label: t.search.regions.atlas },
-    { key: 'desert', label: t.search.regions.desert },
-    { key: 'abroad', label: t.search.regions.abroad },
+    ...regions.map((r) => ({
+      key: r.key,
+      label: lang === 'ar' ? r.nameAr : r.nameFr,
+    })),
   ];
 
   return (
@@ -385,10 +365,10 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
               </div>
             </div>
 
-            {/* Destination */}
+            {/* Region */}
             <div>
               <label
-                htmlFor="trip-destination-select"
+                htmlFor="trip-region-select"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
                 {t.search.destinationLabel}
@@ -396,27 +376,28 @@ export const TripSearchSection: React.FC<TripSearchSectionProps> = ({
               <div className="relative">
                 <MapPin
                   className={`w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none ${
-                    destinationSlug ? 'text-[#2D73A5]' : 'text-slate-400'
+                    regionFilter !== 'all' ? 'text-[#2D73A5]' : 'text-slate-400'
                   }`}
                   aria-hidden="true"
                 />
                 <select
-                  id="trip-destination-select"
-                  value={destinationSlug}
+                  id="trip-region-select"
+                  value={regionFilter}
                   onChange={(e) => {
-                    setDestinationSlug(e.target.value);
+                    setRegionFilter(e.target.value);
                     setVisibleCount(pageSize);
                   }}
                   className={`w-full h-[42px] rounded-xl border ps-10 pe-3.5 text-sm text-slate-900 focus:bg-white focus:border-[#2D73A5] focus:outline-none transition-colors ${
-                    destinationSlug
+                    regionFilter !== 'all'
                       ? 'border-[#2D73A5]/60 bg-[#EEF5FA]/45 font-medium'
                       : 'border-slate-200 bg-slate-50/70'
                   }`}
                 >
-                  <option value="">{t.search.allDestinations}</option>
-                  {destinations.map((d) => (
-                    <option key={d.id} value={d.slug}>
-                      {lang === 'ar' ? d.nameAr : d.nameFr}
+                  <option value="all">{t.search.allDestinations}</option>
+                  <option value="popular">{t.search.regions.popular}</option>
+                  {regions.map((r) => (
+                    <option key={r.id} value={r.key}>
+                      {lang === 'ar' ? r.nameAr : r.nameFr}
                     </option>
                   ))}
                 </select>

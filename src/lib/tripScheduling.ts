@@ -5,8 +5,18 @@ import type {
   Trip,
   TripDepartureSchedule,
   TripDestinationStop,
+  TripRegion,
   WeekdayKey,
 } from '../types/smartorga';
+import { slugifyTripTitle } from './tripSlug';
+
+export const DEFAULT_REGIONS: TripRegion[] = [
+  { id: 'reg-north', key: 'north', nameFr: 'Nord du Maroc', nameAr: 'شمال المغرب', isVisible: true, sortOrder: 1 },
+  { id: 'reg-south', key: 'south', nameFr: 'Sud du Maroc', nameAr: 'جنوب المغرب', isVisible: true, sortOrder: 2 },
+  { id: 'reg-atlas', key: 'atlas', nameFr: 'Région de l’Atlas', nameAr: 'منطقة الأطلس', isVisible: true, sortOrder: 3 },
+  { id: 'reg-desert', key: 'desert', nameFr: 'Désert du Maroc', nameAr: 'صحراء المغرب', isVisible: true, sortOrder: 4 },
+  { id: 'reg-abroad', key: 'abroad', nameFr: 'Voyage à l’étranger', nameAr: 'رحلات خارج المغرب', isVisible: true, sortOrder: 5 },
+];
 
 export const DEFAULT_DEPARTURE_CITIES: string[] = [
   'Casablanca',
@@ -313,15 +323,20 @@ export function syncTripDestinationFields(
   const primary = normalized.find((s) => s.isPrimary) || normalized[0];
   let resolvedSlug = primary?.slug?.trim() || '';
   if (!resolvedSlug && primary) {
-    const needle = primary.nameFr.toLowerCase();
-    const cat = catalogDestinations.find(
-      (d) => d.nameFr.toLowerCase().includes(needle) || d.slug.includes(needle),
-    );
-    if (cat) resolvedSlug = cat.slug;
+    const slugFromStop = slugifyTripTitle(primary.nameFr);
+    if (slugFromStop.length >= 2) {
+      resolvedSlug = slugFromStop;
+    } else if (catalogDestinations.length > 0) {
+      const needle = primary.nameFr.toLowerCase();
+      const cat = catalogDestinations.find(
+        (d) => d.nameFr.toLowerCase().includes(needle) || d.slug.includes(needle),
+      );
+      if (cat) resolvedSlug = cat.slug;
+    }
   }
   if (!resolvedSlug) {
     const anySlug = normalized.find((s) => s.slug?.trim())?.slug?.trim();
-    resolvedSlug = anySlug || fallbackSlug || catalogDestinations[0]?.slug || 'maroc';
+    resolvedSlug = anySlug || fallbackSlug || 'maroc';
   }
 
   return {

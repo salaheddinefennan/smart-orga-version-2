@@ -2,13 +2,16 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Instagram, Lock, Mail, MapPin, MessageCircle } from 'lucide-react';
 import { useSite } from '../context/SiteContext';
+import { DEFAULT_REGIONS } from '../lib/tripScheduling';
 import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAControls';
 
 export const Footer: React.FC = () => {
   const { lang, t, data, buildWhatsappLink, openPrivateQuoteModal } = useSite();
   const settings = data?.settings;
-  const destinations = (data?.destinations || []).slice(0, 5);
+  const regions = (
+    data?.regions && data.regions.length > 0 ? data.regions : DEFAULT_REGIONS
+  ).slice(0, 6);
 
   return (
     <footer className="bg-slate-950 text-slate-300 border-t border-slate-800">
@@ -82,17 +85,17 @@ export const Footer: React.FC = () => {
             </ul>
           </div>
 
-          {/* Column 3: Destinations */}
+          {/* Column 3: Regions */}
           <div>
             <h3 className="text-sm font-semibold text-white mb-4">{t.footer.destinations}</h3>
             <ul className="space-y-2.5 text-sm">
-              {destinations.map((dest) => (
-                <li key={dest.id}>
+              {regions.map((reg) => (
+                <li key={reg.id}>
                   <Link
-                    to={`/sejours?destination=${encodeURIComponent(dest.slug)}`}
+                    to={`/sejours?region=${encodeURIComponent(reg.key)}`}
                     className="hover:text-white transition-colors"
                   >
-                    {lang === 'ar' ? dest.nameAr : dest.nameFr}
+                    {lang === 'ar' ? reg.nameAr : reg.nameFr}
                   </Link>
                 </li>
               ))}

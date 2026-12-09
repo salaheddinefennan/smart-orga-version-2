@@ -31,6 +31,7 @@ import { SmartImage } from '../components/SmartImage';
 import { TravelSectionCarousel } from '../components/TravelSectionCarousel';
 import { TripSearchSection } from '../components/TripSearchSection';
 import { useSite } from '../context/SiteContext';
+import { resolveMobileHeroBackground } from '../lib/mobileHeroBackground';
 import { usePageSeo } from '../lib/seo';
 import { isFeaturedHighlightSection } from '../lib/travelSections';
 import { getValidInstagramUrl } from '../lib/validation';
@@ -142,14 +143,11 @@ export const HomePage: React.FC = () => {
 
   const settings = data?.settings;
   const homepage = data?.homepage;
-  const mobileHeroImageSrc =
-    homepage?.hero?.mobileHeroImageUrl?.trim() ||
-    homepage?.hero?.heroImageUrl?.trim() ||
-    '/src/assets/images/hero_imlil_agafay_1796692158384.jpg';
+  const mobileHeroBg = resolveMobileHeroBackground(homepage?.hero, lang);
 
   useEffect(() => {
     setMobileHeroImgFailed(false);
-  }, [mobileHeroImageSrc]);
+  }, [mobileHeroBg.imageUrl]);
 
   useEffect(() => {
     if (!activeGalleryTileId) return;
@@ -338,14 +336,6 @@ export const HomePage: React.FC = () => {
           },
         ];
 
-        const mobileFocalX =
-          typeof homepage.hero.mobileHeroPositionX === 'number'
-            ? Math.max(0, Math.min(100, homepage.hero.mobileHeroPositionX))
-            : 50;
-        const mobileFocalY =
-          typeof homepage.hero.mobileHeroPositionY === 'number'
-            ? Math.max(0, Math.min(100, homepage.hero.mobileHeroPositionY))
-            : 50;
         const mobileHighlights = [
           {
             icon: Mountain,
@@ -368,10 +358,10 @@ export const HomePage: React.FC = () => {
           >
             {/* Mobile Hero + Search Section (lg:hidden only; Desktop completely preserved) */}
             <div className="lg:hidden">
-              <div className="relative overflow-hidden bg-gradient-to-br from-[#EEF5FA] via-white to-[#E2EFF8]">
+              <div className="relative overflow-hidden min-h-[470px] min-[390px]:min-h-[490px] sm:min-h-[530px] bg-gradient-to-br from-[#EEF5FA] via-white to-[#E2EFF8]">
                 {!mobileHeroImgFailed && (
                   <img
-                    src={mobileHeroImageSrc}
+                    src={mobileHeroBg.imageUrl}
                     alt=""
                     aria-hidden="true"
                     loading="eager"
@@ -379,34 +369,31 @@ export const HomePage: React.FC = () => {
                     fetchPriority="high"
                     referrerPolicy="no-referrer"
                     onError={() => setMobileHeroImgFailed(true)}
-                    style={{ objectPosition: `${mobileFocalX}% ${mobileFocalY}%` }}
+                    style={{ objectPosition: `${mobileHeroBg.posX}% ${mobileHeroBg.posY}%` }}
                     className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
                   />
                 )}
 
-                {/* Balanced directional + vertical scrims preserving photo vibrancy & strong left-side legibility */}
+                {/* Language-specific selective white gradient overlay (LTR left / RTL right) — zero blur */}
+                {!mobileHeroImgFailed &&
+                  mobileHeroBg.overlayEnabled &&
+                  mobileHeroBg.overlayOpacity > 0 && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{ backgroundImage: mobileHeroBg.overlayGradient }}
+                    />
+                  )}
+
+                {/* Bottom-only smooth white gradient blending the extended Hero background naturally into the search panel */}
                 <div
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 ${
-                    isRtl
-                      ? 'bg-gradient-to-l from-white/95 via-white/86 via-[64%] to-white/10'
-                      : 'bg-gradient-to-r from-white/95 via-white/86 via-[64%] to-white/10'
-                  }`}
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/50 to-transparent"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28 bg-gradient-to-t from-white from-[8%] via-white/55 via-[38%] to-transparent"
                 />
 
-                {/* Soft bottom transition blending naturally into the white search panel */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-10 sm:h-12 bg-gradient-to-t from-white via-white/80 to-transparent"
-                />
-
-                <div className="relative z-10 w-[calc(100%-32px)] sm:w-[calc(100%-48px)] max-w-2xl mx-auto pt-3.5 sm:pt-4.5 pb-7 sm:pb-8">
+                <div className="relative z-10 w-[calc(100%-32px)] sm:w-[calc(100%-48px)] max-w-2xl mx-auto pt-3.5 sm:pt-4.5 pb-10 sm:pb-12">
                   {/* Small introductory eyebrow chip */}
-                  <div className="inline-flex items-center gap-2 rounded-full border border-[#D4E6F4] bg-white/92 backdrop-blur-[2px] px-2.5 py-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)] mb-3">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#D4E6F4] bg-white/92 backdrop-blur-[2px] px-2.5 py-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)] mb-4.5">
                     <span
                       className="inline-flex h-1.5 w-1.5 rounded-full bg-[#2D73A5] shrink-0"
                       aria-hidden="true"
@@ -416,53 +403,29 @@ export const HomePage: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Main Mobile Display Heading — matching original 3-line break structure */}
-                  {(() => {
-                    const headlineText =
-                      lang === 'ar' ? homepage.hero.headlineAr : homepage.hero.headlineFr;
-                    const accentText =
-                      lang === 'ar'
+                  {/* Main Mobile Display Heading — 3 clean lines matching headline / accent / suffix */}
+                  <h1 className="text-[clamp(1.52rem,6.8vw,2.15rem)] font-extrabold tracking-[-0.025em] leading-[1.15]">
+                    <span className="block text-[#0F172A]">
+                      {lang === 'ar' ? homepage.hero.headlineAr : homepage.hero.headlineFr}
+                    </span>
+                    <span className="block text-[#2D73A5]">
+                      {lang === 'ar'
                         ? homepage.hero.headlineAccentAr
-                        : homepage.hero.headlineAccentFr;
-                    const suffixText =
-                      lang === 'ar'
+                        : homepage.hero.headlineAccentFr}
+                    </span>
+                    <span className="block text-[#0F172A]">
+                      {lang === 'ar'
                         ? homepage.hero.headlineSuffixAr
-                        : homepage.hero.headlineSuffixFr;
-                    const hasAvecSplit =
-                      lang !== 'ar' && /^avec\s+/i.test(suffixText.trim());
-
-                    return (
-                      <h1 className="text-[clamp(1.4rem,6vw,1.95rem)] font-extrabold tracking-[-0.025em] leading-[1.15]">
-                        {hasAvecSplit ? (
-                          <>
-                            <span className="block text-[#0F172A]">{headlineText}</span>
-                            <span className="block">
-                              <span className="text-[#2D73A5]">{accentText}</span>{' '}
-                              <span className="text-[#0F172A]">
-                                {suffixText.trim().slice(0, 4)}
-                              </span>
-                            </span>
-                            <span className="block text-[#0F172A]">
-                              {suffixText.trim().slice(5)}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="block text-[#0F172A]">{headlineText}</span>
-                            <span className="text-[#2D73A5]">{accentText} </span>
-                            <span className="text-[#0F172A]">{suffixText}</span>
-                          </>
-                        )}
-                      </h1>
-                    );
-                  })()}
+                        : homepage.hero.headlineSuffixFr}
+                    </span>
+                  </h1>
 
                   {/* Original Two-Line Tracked Subtitle */}
-                  <div className="mt-2.5 text-[10.5px] sm:text-[11px] font-medium uppercase tracking-[0.13em] leading-[1.55] text-slate-700">
+                  <div className="mt-3 text-[9px] min-[390px]:text-[9.5px] sm:text-[10px] font-medium uppercase tracking-[0.11em] leading-[1.5] text-slate-700">
                     <p>{lang === 'ar' ? 'وجهات أصيلة' : 'DESTINATIONS AUTHENTIQUES'}</p>
-                    <p className="flex items-center gap-2">
+                    <p className="flex items-center gap-1.5">
                       <span
-                        className="inline-block w-3.5 h-[1.5px] bg-slate-700 shrink-0"
+                        className="inline-block w-2.5 h-[1.25px] bg-slate-700 shrink-0"
                         aria-hidden="true"
                       />
                       <span>{lang === 'ar' ? 'تجارب لا تُنسى' : 'EXPÉRIENCES INOUBLIABLES'}</span>
@@ -470,20 +433,20 @@ export const HomePage: React.FC = () => {
                   </div>
 
                   {/* Three Compact & Delicate Feature Highlights */}
-                  <div className="mt-3 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-300/70 max-w-[240px] min-[390px]:max-w-[255px] sm:max-w-[300px]">
+                  <div className="mt-4.5 min-[390px]:mt-5 sm:mt-6 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-300/70 max-w-[172px] min-[390px]:max-w-[184px] sm:max-w-[210px]">
                     {mobileHighlights.map((item) => {
                       const FeatureIcon = item.icon;
                       return (
                         <div
                           key={item.label}
-                          className="px-1.5 first:ps-0 last:pe-0 flex flex-col items-center text-center gap-1"
+                          className="px-0.5 first:ps-0 last:pe-0 flex flex-col items-center text-center gap-0.5"
                         >
                           <FeatureIcon
-                            className="w-[15px] h-[15px] text-[#2D73A5] shrink-0"
+                            className="w-2.5 h-2.5 text-[#2D73A5] shrink-0"
                             strokeWidth={1.5}
                             aria-hidden="true"
                           />
-                          <span className="text-[8px] min-[390px]:text-[8.5px] font-semibold uppercase tracking-[0.04em] leading-[1.24] text-slate-700">
+                          <span className="text-[6px] min-[390px]:text-[6.5px] font-semibold uppercase tracking-[0.02em] leading-[1.15] rtl:leading-[1.25] text-slate-600">
                             {item.label}
                           </span>
                         </div>
@@ -492,42 +455,67 @@ export const HomePage: React.FC = () => {
                   </div>
 
                   {/* Vertically Stacked Capsule CTA Buttons */}
-                  <div className="mt-3.5 flex flex-col gap-2 w-[212px] min-[390px]:w-[222px] max-w-full">
+                  <div className="mt-10 min-[390px]:mt-11 sm:mt-12 flex flex-col items-stretch gap-2 w-[166px] min-[390px]:w-[174px] max-w-full">
                     <a
                       href="#sejours"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#2D73A5] hover:bg-[#235D87] active:scale-[0.99] px-4 h-[39px] min-[390px]:h-[41px] text-[12px] min-[390px]:text-[12.5px] font-semibold text-white shadow-sm shadow-[#2D73A5]/20 transition-all whitespace-nowrap"
+                      className="w-full inline-flex items-center justify-center gap-1 rounded-full border border-transparent bg-[#2D73A5] hover:bg-[#235D87] active:scale-[0.99] px-3 py-1 h-[30px] min-[390px]:h-[32px] text-[10px] min-[390px]:text-[10.5px] font-semibold text-white shadow-sm shadow-[#2D73A5]/20 transition-all whitespace-nowrap"
                     >
                       <span>
                         {lang === 'ar' ? homepage.hero.primaryCtaAr : homepage.hero.primaryCtaFr}
                       </span>
                       <ArrowRight
-                        className={`w-3.5 h-3.5 shrink-0 ${isRtl ? 'rotate-180' : ''}`}
+                        className={`w-2.5 h-2.5 shrink-0 ${isRtl ? 'rotate-180' : ''}`}
                         aria-hidden="true"
                       />
                     </a>
                     <Link
                       to="/sejours?popular=1"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-200/85 bg-white/95 backdrop-blur-xs hover:bg-white active:scale-[0.99] px-4 h-[39px] min-[390px]:h-[41px] text-[12px] min-[390px]:text-[12.5px] font-semibold text-slate-900 shadow-[0_2px_8px_rgba(15,23,42,0.07)] transition-all whitespace-nowrap"
+                      className="w-full inline-flex items-center justify-center gap-1 rounded-full border border-slate-200/85 bg-white/95 backdrop-blur-xs hover:bg-white active:scale-[0.99] px-3 py-1 h-[30px] min-[390px]:h-[32px] text-[10px] min-[390px]:text-[10.5px] font-semibold text-slate-900 shadow-[0_2px_8px_rgba(15,23,42,0.07)] transition-all whitespace-nowrap"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                      <Sparkles className="w-2.5 h-2.5 text-amber-500 shrink-0" aria-hidden="true" />
                       <span>
                         {lang === 'ar' ? homepage.hero.secondaryCtaAr : homepage.hero.secondaryCtaFr}
                       </span>
                     </Link>
                   </div>
 
-                  {/* Subtle Handwritten-Style Italic Tagline (single line on standard mobile) */}
-                  {(homepage.hero.taglineFr || homepage.hero.taglineAr) && (
-                    <p
-                      className={`mt-2.5 text-[11px] leading-[1.35] text-slate-600 max-w-full ${
-                        lang === 'ar'
-                          ? 'italic font-normal'
-                          : 'font-serif italic font-normal tracking-[0.015em]'
-                      }`}
-                    >
-                      {lang === 'ar' ? homepage.hero.taglineAr : homepage.hero.taglineFr}
-                    </p>
-                  )}
+                  {/* Handwritten Tagline matching brand signature (two-line layout + curved blue brush underline) */}
+                  {(homepage.hero.taglineFr || homepage.hero.taglineAr) && (() => {
+                    const rawTagline = (
+                      lang === 'ar' ? homepage.hero.taglineAr : homepage.hero.taglineFr
+                    ).trim();
+                    const splitChar = lang === 'ar' ? '،' : ',';
+                    const splitIdx = rawTagline.indexOf(splitChar);
+                    const hasSplit = splitIdx > 0 && splitIdx < rawTagline.length - 1;
+                    const firstLine = hasSplit ? rawTagline.slice(0, splitIdx + 1).trim() : rawTagline;
+                    const secondLine = hasSplit ? rawTagline.slice(splitIdx + 1).trim() : '';
+
+                    return (
+                      <p
+                        className={`mt-4 sm:mt-4.5 inline-flex flex-col items-start font-handwriting text-[#264663] max-w-full origin-left rtl:origin-right ${
+                          lang === 'ar'
+                            ? 'text-[15px] min-[390px]:text-[16px] sm:text-[17px] font-normal leading-[1.38] rotate-[1deg]'
+                            : 'text-[16.5px] min-[390px]:text-[17.5px] sm:text-[18.5px] font-semibold leading-[1.14] tracking-[0.01em] -rotate-[1.2deg]'
+                        }`}
+                      >
+                        <span>{firstLine}</span>
+                        {secondLine && <span className="mt-0.5">{secondLine}</span>}
+                        <svg
+                          viewBox="0 0 104 8"
+                          fill="none"
+                          aria-hidden="true"
+                          className="mt-1.5 self-center w-[92px] min-[390px]:w-[100px] h-[7px] text-[#2D5A82] opacity-90"
+                        >
+                          <path
+                            d="M2 5.8C32 2.2 68 1.8 102 4.9"
+                            stroke="currentColor"
+                            strokeWidth="1.85"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -818,8 +806,10 @@ export const HomePage: React.FC = () => {
             id="sejours"
             className="divide-y divide-slate-200/75 border-t border-b border-slate-200/75"
           >
-            {activeTravelSections.map((section) => {
+            {activeTravelSections.map((section, idx) => {
               const isFeat = isFeaturedHighlightSection(section);
+              const prevWasFeatured =
+                idx > 0 && isFeaturedHighlightSection(activeTravelSections[idx - 1]);
               const surface = isFeat
                 ? 'white'
                 : standardIdx++ % 2 === 0
@@ -832,12 +822,13 @@ export const HomePage: React.FC = () => {
                   allTrips={data.trips}
                   categoryMap={catMap}
                   surface={surface}
+                  compactTopOnMobile={prevWasFeatured}
                 />
               );
             })}
 
             {/* Quick All-Trips Explore Banner linking to dedicated /sejours catalog */}
-            <div className={`${bannerSurface} py-12 sm:py-14`}>
+            <div className={`${bannerSurface} py-8 sm:py-14`}>
               <div className="max-w-7xl mx-auto px-4 sm:px-6">
                 <div className="rounded-xl border border-[#2D73A5]/15 bg-[#EEF5FA]/55 px-6 py-6 sm:px-8 sm:py-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
                   <div className="flex items-start sm:items-center gap-4">

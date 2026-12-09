@@ -33,6 +33,7 @@ import {
   isSafeHttpOrRelativeUrl,
   meetingPointPayloadSchema,
   privateTripRequestSchema,
+  regionsListPayloadSchema,
   teamListPayloadSchema,
   testimonialSubmissionSchema,
   travelSectionPayloadSchema,
@@ -40,6 +41,7 @@ import {
 } from './src/lib/validation.ts';
 import { sanitizeRichHtml } from './src/lib/tripContent.ts';
 import {
+  DEFAULT_REGIONS,
   buildTripDepartureOccupancyMap,
   computeNextDepartureDate,
   getDepartureSeatStats,
@@ -143,6 +145,9 @@ async function startServer() {
         travelSections: activeTravelSections,
         categories: db.categories
           .filter((c) => c.isVisible)
+          .sort((a, b) => a.sortOrder - b.sortOrder),
+        regions: (db.regions || DEFAULT_REGIONS)
+          .filter((r) => r.isVisible)
           .sort((a, b) => a.sortOrder - b.sortOrder),
         destinations: db.destinations
           .filter((d) => d.isPublished)
@@ -681,6 +686,7 @@ async function startServer() {
       adminUsers: db.adminUsers,
       analytics: db.analytics,
       categories: db.categories,
+      regions: [...(db.regions || DEFAULT_REGIONS)].sort((a, b) => a.sortOrder - b.sortOrder),
       destinations: db.destinations,
       trips: db.trips,
       team: db.team,
@@ -1155,14 +1161,17 @@ async function startServer() {
     const generatedSlug = generateUniqueTripSlug(
       parsed.data.titleFr || parsed.data.slug || '',
       db.trips.map((t) => t.slug),
-      parsed.data.destinationSlug || 'sejour',
+      parsed.data.destinationsList?.[0]?.nameFr ||
+        parsed.data.destinationSlug ||
+        parsed.data.regionKey ||
+        'sejour',
     );
     const now = new Date().toISOString();
     const syncedDest =
       parsed.data.destinationsList && parsed.data.destinationsList.length > 0
         ? syncTripDestinationFields(
             parsed.data.destinationsList,
-            parsed.data.destinationSlug,
+            parsed.data.destinationSlug || parsed.data.regionKey || 'maroc',
             db.destinations || [],
           )
         : null;
@@ -1180,7 +1189,9 @@ async function startServer() {
       ...syncedPricing,
       slug: generatedSlug,
       hasBeenPublished: parsed.data.status === 'published',
-      destinationSlug: syncedDest ? syncedDest.destinationSlug : parsed.data.destinationSlug,
+      destinationSlug: syncedDest
+        ? syncedDest.destinationSlug
+        : parsed.data.destinationSlug || parsed.data.regionKey || 'maroc',
       destinationsList: syncedDest ? syncedDest.destinationsList : parsed.data.destinationsList,
       locationLabelFr: syncedDest ? syncedDest.locationLabelFr : parsed.data.locationLabelFr,
       locationLabelAr: syncedDest ? syncedDest.locationLabelAr : parsed.data.locationLabelAr,
@@ -1234,14 +1245,18 @@ async function startServer() {
         : generateUniqueTripSlug(
             parsed.data.titleFr || parsed.data.slug || existing.slug || '',
             otherSlugs,
-            parsed.data.destinationSlug || existing.destinationSlug || 'sejour',
+            parsed.data.destinationsList?.[0]?.nameFr ||
+              parsed.data.destinationSlug ||
+              existing.destinationSlug ||
+              parsed.data.regionKey ||
+              'sejour',
           );
 
     const syncedDest =
       parsed.data.destinationsList && parsed.data.destinationsList.length > 0
         ? syncTripDestinationFields(
             parsed.data.destinationsList,
-            parsed.data.destinationSlug,
+            parsed.data.destinationSlug || existing.destinationSlug || parsed.data.regionKey || 'maroc',
             db.destinations || [],
           )
         : null;
@@ -1260,7 +1275,9 @@ async function startServer() {
       ...syncedPricing,
       slug: finalSlug,
       hasBeenPublished: isSlugLocked || parsed.data.status === 'published',
-      destinationSlug: syncedDest ? syncedDest.destinationSlug : parsed.data.destinationSlug,
+      destinationSlug: syncedDest
+        ? syncedDest.destinationSlug
+        : parsed.data.destinationSlug || existing.destinationSlug || parsed.data.regionKey || 'maroc',
       destinationsList: syncedDest ? syncedDest.destinationsList : parsed.data.destinationsList,
       locationLabelFr: syncedDest ? syncedDest.locationLabelFr : parsed.data.locationLabelFr,
       locationLabelAr: syncedDest ? syncedDest.locationLabelAr : parsed.data.locationLabelAr,
@@ -1726,16 +1743,18 @@ async function startServer() {
         incomingHero?.heroImageUrl,
         incomingHero?.mobileHeroImageUrl,
         incomingHero?.mobileHeroPreviousImageUrl,
+        incomingHero?.mobileHeroImageUrlAr,
+        incomingHero?.mobileHeroPreviousImageUrlAr,
       ])
     ) {
       res.status(400).json({ error: 'URL de l’image principale ou mobile invalide.' });
       return;
     }
     const db = await getDatabase();
-    const clampFocal = (val: unknown, fallback: number): number => {
+    const clampRangeVal = (val: unknown, min: number, max: number, fallback: number): number => {
       const n = Number(val);
       if (!Number.isFinite(n)) return fallback;
-      return Math.max(0, Math.min(100, Math.round(n)));
+      return Math.max(min, Math.min(max, Math.round(n)));
     };
     const prevHero = db.homepage.hero;
     const nextHero = incomingHero ? { ...prevHero, ...incomingHero } : { ...prevHero };
@@ -1750,14 +1769,108 @@ async function startServer() {
     if (incomingHero && typeof incomingHero.mobileHeroPreviousImageUrl === 'string') {
       nextHero.mobileHeroPreviousImageUrl = incomingHero.mobileHeroPreviousImageUrl.trim();
     }
-    nextHero.mobileHeroPositionX = clampFocal(
+    if (incomingHero && typeof incomingHero.mobileHeroImageUrlAr === 'string') {
+      const trimmedNextAr = incomingHero.mobileHeroImageUrlAr.trim();
+      const prevMobileAr = (prevHero.mobileHeroImageUrlAr || '').trim();
+      if (trimmedNextAr && prevMobileAr && trimmedNextAr !== prevMobileAr && !incomingHero.mobileHeroPreviousImageUrlAr) {
+        nextHero.mobileHeroPreviousImageUrlAr = prevMobileAr;
+      }
+      nextHero.mobileHeroImageUrlAr = trimmedNextAr;
+    }
+    if (incomingHero && typeof incomingHero.mobileHeroPreviousImageUrlAr === 'string') {
+      nextHero.mobileHeroPreviousImageUrlAr = incomingHero.mobileHeroPreviousImageUrlAr.trim();
+    }
+    nextHero.mobileHeroPositionX = clampRangeVal(
       incomingHero?.mobileHeroPositionX,
+      0,
+      100,
       typeof prevHero.mobileHeroPositionX === 'number' ? prevHero.mobileHeroPositionX : 50,
     );
-    nextHero.mobileHeroPositionY = clampFocal(
+    nextHero.mobileHeroPositionY = clampRangeVal(
       incomingHero?.mobileHeroPositionY,
+      0,
+      100,
       typeof prevHero.mobileHeroPositionY === 'number' ? prevHero.mobileHeroPositionY : 50,
     );
+    nextHero.mobileHeroPositionXAr = clampRangeVal(
+      incomingHero?.mobileHeroPositionXAr,
+      0,
+      100,
+      typeof prevHero.mobileHeroPositionXAr === 'number'
+        ? prevHero.mobileHeroPositionXAr
+        : nextHero.mobileHeroPositionX,
+    );
+    nextHero.mobileHeroPositionYAr = clampRangeVal(
+      incomingHero?.mobileHeroPositionYAr,
+      0,
+      100,
+      typeof prevHero.mobileHeroPositionYAr === 'number'
+        ? prevHero.mobileHeroPositionYAr
+        : nextHero.mobileHeroPositionY,
+    );
+
+    nextHero.mobileHeroOverlayEnabledFr =
+      typeof incomingHero?.mobileHeroOverlayEnabledFr === 'boolean'
+        ? incomingHero.mobileHeroOverlayEnabledFr
+        : (prevHero.mobileHeroOverlayEnabledFr ?? true);
+    nextHero.mobileHeroOverlayOpacityFr = clampRangeVal(
+      incomingHero?.mobileHeroOverlayOpacityFr,
+      0,
+      100,
+      typeof prevHero.mobileHeroOverlayOpacityFr === 'number'
+        ? prevHero.mobileHeroOverlayOpacityFr
+        : 52,
+    );
+    nextHero.mobileHeroOverlayPosXFr = clampRangeVal(
+      incomingHero?.mobileHeroOverlayPosXFr,
+      0,
+      100,
+      typeof prevHero.mobileHeroOverlayPosXFr === 'number' ? prevHero.mobileHeroOverlayPosXFr : 16,
+    );
+    nextHero.mobileHeroOverlayPosYFr = clampRangeVal(
+      incomingHero?.mobileHeroOverlayPosYFr,
+      0,
+      100,
+      typeof prevHero.mobileHeroOverlayPosYFr === 'number' ? prevHero.mobileHeroOverlayPosYFr : 38,
+    );
+    nextHero.mobileHeroOverlaySizeFr = clampRangeVal(
+      incomingHero?.mobileHeroOverlaySizeFr,
+      15,
+      100,
+      typeof prevHero.mobileHeroOverlaySizeFr === 'number' ? prevHero.mobileHeroOverlaySizeFr : 58,
+    );
+
+    nextHero.mobileHeroOverlayEnabledAr =
+      typeof incomingHero?.mobileHeroOverlayEnabledAr === 'boolean'
+        ? incomingHero.mobileHeroOverlayEnabledAr
+        : (prevHero.mobileHeroOverlayEnabledAr ?? true);
+    nextHero.mobileHeroOverlayOpacityAr = clampRangeVal(
+      incomingHero?.mobileHeroOverlayOpacityAr,
+      0,
+      100,
+      typeof prevHero.mobileHeroOverlayOpacityAr === 'number'
+        ? prevHero.mobileHeroOverlayOpacityAr
+        : 52,
+    );
+    nextHero.mobileHeroOverlayPosXAr = clampRangeVal(
+      incomingHero?.mobileHeroOverlayPosXAr,
+      0,
+      100,
+      typeof prevHero.mobileHeroOverlayPosXAr === 'number' ? prevHero.mobileHeroOverlayPosXAr : 84,
+    );
+    nextHero.mobileHeroOverlayPosYAr = clampRangeVal(
+      incomingHero?.mobileHeroOverlayPosYAr,
+      0,
+      100,
+      typeof prevHero.mobileHeroOverlayPosYAr === 'number' ? prevHero.mobileHeroOverlayPosYAr : 38,
+    );
+    nextHero.mobileHeroOverlaySizeAr = clampRangeVal(
+      incomingHero?.mobileHeroOverlaySizeAr,
+      15,
+      100,
+      typeof prevHero.mobileHeroOverlaySizeAr === 'number' ? prevHero.mobileHeroOverlaySizeAr : 58,
+    );
+
     db.homepage = {
       ...db.homepage,
       ...body,
@@ -1790,6 +1903,34 @@ async function startServer() {
     );
     await saveDatabase(db);
     res.json({ categories: db.categories });
+  });
+
+  app.put('/api/admin/regions', requireAdmin, async (req, res) => {
+    const parsed = regionsListPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message;
+      res.status(400).json({
+        error: firstIssue || 'Liste des régions invalide.',
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const db = await getDatabase();
+    db.regions = [...parsed.data.regions]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((region, index) => ({
+        ...region,
+        sortOrder: index + 1,
+      }));
+    await appendActivityLog(
+      db,
+      req.adminUser!.email,
+      'REGIONS_UPDATE',
+      'region',
+      `Mise à jour des régions (${db.regions.length})`,
+    );
+    await saveDatabase(db);
+    res.json({ regions: db.regions });
   });
 
   app.put('/api/admin/destinations', requireAdmin, async (req, res) => {

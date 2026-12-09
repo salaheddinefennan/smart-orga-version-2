@@ -56,6 +56,7 @@ import type {
   Testimonial,
   Trip,
   TripCategory,
+  TripRegion,
 } from '../types/smartorga';
 import { AdminAuthProvider, useAdminAuth } from './AdminAuthContext';
 import { AdminBookingsTab } from './AdminBookingsTab';
@@ -98,6 +99,7 @@ interface AdminOverviewPayload {
   adminUsers: AdminUserRecord[];
   analytics: SiteAnalytics;
   categories: TripCategory[];
+  regions?: TripRegion[];
   destinations: Destination[];
   trips: Trip[];
   team: TeamMember[];
@@ -192,7 +194,7 @@ const AdminShellInner: React.FC = () => {
           icon: Layers,
           badge: payload?.travelSections.filter((s) => s.isActive).length || 0,
         },
-        { key: 'categories', labelFr: 'Catégories & Destinations', labelAr: 'الفئات والوجهات', icon: FolderTree },
+        { key: 'categories', labelFr: 'Catégories & Régions', labelAr: 'الفئات والمناطق', icon: FolderTree },
         {
           key: 'departure-library',
           labelFr: 'Villes & Points de rencontre',
@@ -434,6 +436,7 @@ const AdminShellInner: React.FC = () => {
                 <AdminTripsTab
                   trips={payload.trips}
                   categories={payload.categories}
+                  regions={payload.regions || []}
                   destinations={payload.destinations}
                   media={payload.media}
                   travelSections={payload.travelSections}
@@ -459,7 +462,7 @@ const AdminShellInner: React.FC = () => {
               {activeTab === 'categories' && (
                 <AdminCategoriesTab
                   categories={payload.categories}
-                  destinations={payload.destinations}
+                  regions={payload.regions || []}
                   onRefresh={handleRefreshAll}
                   onNotify={notify}
                 />
@@ -614,6 +617,7 @@ const AdminShellInner: React.FC = () => {
                 <AdminAnalyticsTab
                   analytics={payload.analytics}
                   trips={payload.trips}
+                  regions={payload.regions || []}
                   destinations={payload.destinations}
                   travelSections={payload.travelSections}
                   bookings={payload.bookings}

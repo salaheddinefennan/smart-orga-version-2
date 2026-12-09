@@ -33,6 +33,14 @@ html[dir="rtl"] {
   font-variant-numeric: tabular-nums;
 }
 
+.font-handwriting {
+  font-family: 'Caveat', cursive;
+}
+
+html[dir="rtl"] .font-handwriting {
+  font-family: 'Aref Ruqaa', 'Cairo', serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

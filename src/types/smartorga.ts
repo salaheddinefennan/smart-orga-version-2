@@ -95,6 +95,20 @@ export interface HomepageConfig {
     mobileHeroPreviousImageUrl?: string;
     mobileHeroPositionX?: number;
     mobileHeroPositionY?: number;
+    mobileHeroOverlayEnabledFr?: boolean;
+    mobileHeroOverlayOpacityFr?: number;
+    mobileHeroOverlayPosXFr?: number;
+    mobileHeroOverlayPosYFr?: number;
+    mobileHeroOverlaySizeFr?: number;
+    mobileHeroImageUrlAr?: string;
+    mobileHeroPreviousImageUrlAr?: string;
+    mobileHeroPositionXAr?: number;
+    mobileHeroPositionYAr?: number;
+    mobileHeroOverlayEnabledAr?: boolean;
+    mobileHeroOverlayOpacityAr?: number;
+    mobileHeroOverlayPosXAr?: number;
+    mobileHeroOverlayPosYAr?: number;
+    mobileHeroOverlaySizeAr?: number;
   };
   trustStats: TrustStat[];
   privateBanner: {
@@ -131,6 +145,15 @@ export interface TripCategory {
   icon: string;
   sortOrder: number;
   isVisible: boolean;
+}
+
+export interface TripRegion {
+  id: string;
+  key: string;
+  nameFr: string;
+  nameAr: string;
+  isVisible: boolean;
+  sortOrder: number;
 }
 
 export interface Destination {
@@ -390,7 +413,7 @@ export interface Trip {
   categorySlug: string;
   destinationSlug: string;
   destinationsList?: TripDestinationStop[];
-  regionKey: 'north' | 'south' | 'atlas' | 'desert' | 'abroad';
+  regionKey: string;
   status: 'draft' | 'published';
   hasBeenPublished?: boolean;
   isFeatured: boolean;
@@ -616,6 +639,7 @@ export interface PublicSiteBootstrap {
   headerNav: HeaderNavConfig;
   travelSections: HomepageTravelSection[];
   categories: TripCategory[];
+  regions: TripRegion[];
   destinations: Destination[];
   trips: Trip[];
   team: TeamMember[];

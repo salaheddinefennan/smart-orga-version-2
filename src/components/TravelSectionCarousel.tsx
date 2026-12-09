@@ -30,6 +30,8 @@ interface TravelSectionCarouselProps {
   isPreview?: boolean;
   /** Surface alternation for visual rhythm on homepage */
   surface?: 'slate' | 'white';
+  /** Tighten mobile top padding when preceded by the featured highlight section */
+  compactTopOnMobile?: boolean;
 }
 
 export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
@@ -38,6 +40,7 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
   categoryMap,
   isPreview = false,
   surface = 'slate',
+  compactTopOnMobile = false,
 }) => {
   const { lang, isRtl, t, data, trackEvent } = useSite();
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -447,8 +450,10 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
       style={isFeatured ? { backgroundColor: featuredBgColor } : undefined}
       className={`${
         isFeatured
-          ? 'border-y border-amber-900/10 pt-7 pb-5 sm:pt-9 sm:pb-6'
-          : `${surface === 'slate' ? 'bg-[#F8FAFC]' : 'bg-white'} py-14 sm:py-16`
+          ? 'border-y border-amber-900/10 pt-2.5 pb-2 sm:pt-9 sm:pb-6'
+          : `${surface === 'slate' ? 'bg-[#F8FAFC]' : 'bg-white'} ${
+              compactTopOnMobile ? 'pt-6 pb-8 sm:py-16' : 'py-8 sm:py-16'
+            }`
       } overflow-x-clip`}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -462,24 +467,31 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Section Header */}
         <div
-          className={`flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-6 ${
-            isFeatured ? 'mb-4 sm:mb-5' : 'mb-7 sm:mb-8'
+          className={`flex ${
+            isFeatured
+              ? 'flex-row items-end justify-between gap-2 sm:gap-6 mb-2 sm:mb-5'
+              : 'flex-col sm:flex-row sm:items-end justify-between gap-2.5 sm:gap-6 mb-4 sm:mb-8'
           }`}
         >
-          <div className="max-w-2xl">
+          <div className={isFeatured ? 'min-w-0 flex-1 sm:max-w-2xl' : 'max-w-2xl'}>
             {isFeatured ? (
               <>
-                <div className="w-9 h-0.5 bg-[#D97706] rounded-full mb-2" aria-hidden="true" />
-                <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#B45309] mb-0.5">
+                <div
+                  className="w-7 sm:w-9 h-0.5 bg-[#D97706] rounded-full mb-1 sm:mb-2"
+                  aria-hidden="true"
+                />
+                <p className="text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.06em] sm:tracking-[0.08em] text-[#B45309] mb-0.5">
                   {lang === 'ar' ? 'مختارات في الواجهة' : 'Sélection à la une'}
                 </p>
               </>
             ) : (
-              <div className="w-8 h-0.5 bg-[#2D73A5] rounded-full mb-3" aria-hidden="true" />
+              <div className="w-8 h-0.5 bg-[#2D73A5] rounded-full mb-1.5 sm:mb-3" aria-hidden="true" />
             )}
             <h2
-              className={`font-extrabold text-slate-900 tracking-[-0.02em] leading-[1.18] text-balance ${
-                isFeatured ? 'text-xl sm:text-[26px]' : 'text-2xl sm:text-[30px]'
+              className={`font-extrabold text-slate-900 tracking-[-0.025em] sm:tracking-[-0.02em] leading-[1.14] sm:leading-[1.18] ${
+                isFeatured
+                  ? 'text-[15px] min-[375px]:text-[16px] min-[400px]:text-[17px] sm:text-[26px]'
+                  : 'text-[21px] sm:text-[30px] text-balance'
               }`}
             >
               {sectionTitle}
@@ -488,8 +500,8 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
               <p
                 className={
                   isFeatured
-                    ? 'mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2'
-                    : 'mt-2 text-sm sm:text-[15.5px] text-slate-600 leading-relaxed'
+                    ? 'hidden sm:block mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2'
+                    : 'mt-1 sm:mt-2 text-[13px] sm:text-[15.5px] text-slate-600 leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-none'
                 }
               >
                 {sectionSubtitle}
@@ -497,33 +509,51 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 self-start sm:self-end max-w-full">
+          <div
+            className={`flex items-center ${
+              isFeatured
+                ? 'gap-1 sm:gap-2.5 shrink-0 self-end'
+                : 'gap-2 sm:gap-2.5 shrink-0 self-start sm:self-end max-w-full'
+            }`}
+          >
             {/* Carousel prev/next controls (always accessible on desktop and mobile when overflowing) */}
             {canScroll && (
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div
+                className={`flex items-center shrink-0 ${
+                  isFeatured ? 'gap-1 sm:gap-1.5' : 'gap-1.5'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => scrollStep('prev')}
                   aria-label={lang === 'ar' ? 'السابق' : 'Précédent'}
-                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg border bg-white text-slate-700 flex items-center justify-center transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.04)] cursor-pointer ${
+                  className={`border bg-white text-slate-700 flex items-center justify-center transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.04)] cursor-pointer ${
                     isFeatured
-                      ? 'border-amber-900/15 hover:border-[#D97706] hover:text-[#B45309] hover:bg-amber-50/70'
-                      : 'border-slate-200/90 hover:border-[#2D73A5] hover:text-[#2D73A5] hover:bg-[#EEF5FA]/50'
+                      ? 'w-[26px] h-[26px] sm:w-10 sm:h-10 rounded-md sm:rounded-lg border-amber-900/15 hover:border-[#D97706] hover:text-[#B45309] hover:bg-amber-50/70 active:bg-amber-50/80'
+                      : 'w-[34px] h-[34px] sm:w-10 sm:h-10 rounded-lg border-slate-200/90 hover:border-[#2D73A5] hover:text-[#2D73A5] hover:bg-[#EEF5FA]/50'
                   }`}
                 >
-                  <ChevronLeft className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} />
+                  <ChevronLeft
+                    className={`${isFeatured ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'} ${
+                      isRtl ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
                 <button
                   type="button"
                   onClick={() => scrollStep('next')}
                   aria-label={lang === 'ar' ? 'التالي' : 'Suivant'}
-                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg border bg-white text-slate-700 flex items-center justify-center transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.04)] cursor-pointer ${
+                  className={`border bg-white text-slate-700 flex items-center justify-center transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.04)] cursor-pointer ${
                     isFeatured
-                      ? 'border-amber-900/15 hover:border-[#D97706] hover:text-[#B45309] hover:bg-amber-50/70'
-                      : 'border-slate-200/90 hover:border-[#2D73A5] hover:text-[#2D73A5] hover:bg-[#EEF5FA]/50'
+                      ? 'w-[26px] h-[26px] sm:w-10 sm:h-10 rounded-md sm:rounded-lg border-amber-900/15 hover:border-[#D97706] hover:text-[#B45309] hover:bg-amber-50/70 active:bg-amber-50/80'
+                      : 'w-[34px] h-[34px] sm:w-10 sm:h-10 rounded-lg border-slate-200/90 hover:border-[#2D73A5] hover:text-[#2D73A5] hover:bg-[#EEF5FA]/50'
                   }`}
                 >
-                  <ChevronRight className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} />
+                  <ChevronRight
+                    className={`${isFeatured ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'} ${
+                      isRtl ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
               </div>
             )}
@@ -531,11 +561,17 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
             {section.showViewAll && (
               <Link
                 to={section.viewAllHref || '/sejours'}
-                className="group/view inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 rounded-lg border border-[#2D73A5]/45 bg-white px-3 sm:px-3.5 text-xs sm:text-[13px] font-semibold leading-none text-[#2D73A5] shadow-[0_1px_2px_rgba(45,115,165,0.06)] transition-all duration-200 ease-out motion-reduce:transition-none whitespace-nowrap shrink-0 active:bg-[#EEF5FA] active:scale-[0.98] md:hover:border-[#2D73A5] md:hover:bg-[#2D73A5] md:hover:text-white md:hover:shadow-[0_2px_8px_rgba(45,115,165,0.22)] md:active:bg-[#235D87] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5]/40 focus-visible:ring-offset-1"
+                className={`group/view inline-flex items-center justify-center border border-[#2D73A5]/45 bg-white font-semibold leading-none text-[#2D73A5] shadow-[0_1px_2px_rgba(45,115,165,0.06)] transition-all duration-200 ease-out motion-reduce:transition-none whitespace-nowrap shrink-0 active:bg-[#EEF5FA] active:scale-[0.98] md:hover:border-[#2D73A5] md:hover:bg-[#2D73A5] md:hover:text-white md:hover:shadow-[0_2px_8px_rgba(45,115,165,0.22)] md:active:bg-[#235D87] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5]/40 focus-visible:ring-offset-1 ${
+                  isFeatured
+                    ? 'gap-1 sm:gap-1.5 h-[26px] sm:h-10 px-2 sm:px-3.5 rounded-md sm:rounded-lg text-[10px] min-[390px]:text-[10.5px] sm:text-[13px] tracking-[-0.01em] sm:tracking-normal'
+                    : 'gap-1.5 h-[34px] sm:h-10 px-2.5 sm:px-3.5 rounded-lg text-[11.5px] sm:text-[13px]'
+                }`}
               >
                 <span>{viewAllLabel}</span>
                 <ArrowRight
-                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
+                  className={`${
+                    isFeatured ? 'w-2.5 h-2.5 sm:w-3.5 sm:h-3.5' : 'w-3.5 h-3.5'
+                  } shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
                     isRtl
                       ? 'rotate-180 md:group-hover/view:-translate-x-0.5'
                       : 'md:group-hover/view:translate-x-0.5'
@@ -554,7 +590,9 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
           onClickCapture={handleTrackClickCapture}
           onDragStart={(e) => e.preventDefault()}
           className={`flex items-stretch ${
-            isFeatured ? 'gap-3 sm:gap-3.5 pt-0.5 pb-1' : 'gap-4 sm:gap-5 pt-1 pb-3'
+            isFeatured
+              ? 'gap-2.5 sm:gap-3.5 pt-0.5 pb-0 sm:pb-1'
+              : 'gap-3.5 sm:gap-5 pt-0.5 pb-1.5 sm:pt-1 sm:pb-3'
           } overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-proximity scroll-px-4 sm:scroll-px-0 -mx-4 px-4 sm:mx-0 sm:px-0 ${
             canScroll ? 'md:cursor-grab' : ''
           } ${isDragging ? 'cursor-grabbing select-none [&_*]:!cursor-grabbing' : ''}`}
@@ -576,23 +614,23 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                   to={`/sejours/${trip.slug}`}
                   draggable={false}
                   data-carousel-card
-                  className={`group snap-start shrink-0 w-[52vw] max-w-[210px] sm:w-[calc((100%-28px)/2.98)] sm:max-w-none md:w-[calc((100%-42px)/3.95)] lg:w-[calc((100%-56px)/4.82)] xl:w-[calc((100%-56px)/5.38)] flex flex-col rounded-xl border border-amber-900/12 bg-white overflow-hidden shadow-[0_3px_14px_-6px_rgba(120,75,20,0.10)] transition-[transform,box-shadow,border-color] duration-200 ease-out motion-reduce:transition-none ${
+                  className={`group snap-start shrink-0 w-[57vw] max-w-[235px] sm:w-[calc((100%-28px)/2.98)] sm:max-w-none md:w-[calc((100%-42px)/3.95)] lg:w-[calc((100%-56px)/4.82)] xl:w-[calc((100%-56px)/5.38)] flex flex-col rounded-xl border border-amber-900/12 bg-white overflow-hidden shadow-[0_2px_10px_-4px_rgba(120,75,20,0.09)] sm:shadow-[0_3px_14px_-6px_rgba(120,75,20,0.10)] transition-[transform,box-shadow,border-color] duration-200 ease-out motion-reduce:transition-none ${
                     !isDragging
                       ? 'md:hover:-translate-y-0.5 md:hover:border-amber-700/35 md:hover:shadow-[0_10px_24px_-10px_rgba(120,75,20,0.18)] motion-reduce:md:hover:translate-y-0'
                       : ''
                   }`}
                 >
-                  {/* Compact Thumbnail / Main Image */}
+                  {/* Image preserving exact 4:3 aspect ratio on mobile */}
                   <div
-                    className={`relative aspect-[16/10] shrink-0 overflow-hidden ${
+                    className={`relative aspect-[4/3] sm:aspect-[16/10] shrink-0 overflow-hidden ${
                       fitMode === 'contain' ? 'bg-[#0B1220]' : 'bg-amber-50/40'
                     }`}
                   >
                     <SmartImage
-                      src={trip.thumbnailUrl || trip.coverImageUrl}
+                      src={trip.coverImageUrl || trip.thumbnailUrl}
                       alt={title}
                       fallbackTitle={title}
-                      sizes="(max-width: 640px) 52vw, (max-width: 1024px) 26vw, 225px"
+                      sizes="(max-width: 640px) 57vw, (max-width: 1024px) 26vw, 225px"
                       className={`w-full h-full transition-transform duration-200 ease-out motion-reduce:transition-none ${
                         fitMode === 'contain'
                           ? 'object-contain p-1.5 md:group-hover:scale-[1.02] motion-reduce:md:group-hover:scale-100'
@@ -605,49 +643,53 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                         className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/20 via-transparent to-slate-950/25"
                       />
                     )}
-                    <span className="pointer-events-none absolute top-2 start-2 inline-flex items-center rounded bg-slate-950/70 backdrop-blur-[4px] border border-white/15 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-amber-200">
+                    <span className="pointer-events-none absolute top-1.5 start-1.5 sm:top-2 sm:start-2 inline-flex items-center rounded bg-slate-950/70 backdrop-blur-[4px] border border-white/15 px-1.5 py-0.5 text-[8.5px] sm:text-[9.5px] font-bold uppercase tracking-wider text-amber-200">
                       {lang === 'ar' ? 'في الواجهة' : 'À la une'}
                     </span>
                   </div>
 
                   {/* Compact Informative Body: Title + Departure/Schedule + Duration + Optional City + Price */}
-                  <div className="p-2.5 sm:p-3 flex flex-col flex-1">
-                    <h3 className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 leading-[1.35] tracking-[-0.01em] line-clamp-2 min-h-[2.7em] transition-colors group-hover:text-[#B45309]">
+                  <div className="px-2.5 py-2 sm:p-3 flex flex-col flex-1">
+                    <h3 className="text-[12.5px] sm:text-[13.5px] font-bold text-slate-900 leading-[1.28] sm:leading-[1.35] tracking-[-0.01em] line-clamp-2 sm:min-h-[2.7em] transition-colors group-hover:text-[#B45309]">
                       {title}
                     </h3>
 
                     {(departureLabel || durationLabel || departureCityLabel) && (
-                      <div className="mt-2 space-y-1 text-[11px] leading-snug text-slate-600">
+                      <div className="mt-1 sm:mt-2 mb-1.5 sm:mb-2 space-y-0.5 sm:space-y-1 text-[10.5px] sm:text-[11px] leading-tight sm:leading-snug text-slate-600">
                         {departureLabel && (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Calendar className="w-3 h-3 text-[#B45309] shrink-0" aria-hidden="true" />
+                          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                            <Calendar className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#B45309] shrink-0" aria-hidden="true" />
                             <span className="truncate font-medium text-slate-700">
                               {departureLabel}
                             </span>
                           </div>
                         )}
-                        {durationLabel && (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Clock className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                            <span className="truncate text-slate-600">{durationLabel}</span>
-                          </div>
-                        )}
-                        {departureCityLabel && (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <MapPin className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                            <span className="truncate text-[10.5px] text-slate-500">
-                              {departureCityLabel}
-                            </span>
+                        {(durationLabel || departureCityLabel) && (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:block sm:space-y-1">
+                            {durationLabel && (
+                              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                                <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                                <span className="truncate text-slate-600">{durationLabel}</span>
+                              </div>
+                            )}
+                            {departureCityLabel && (
+                              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                                <MapPin className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                                <span className="truncate text-[10px] sm:text-[10.5px] text-slate-500">
+                                  {departureCityLabel}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
                     )}
 
-                    <div className="mt-auto pt-2.5 border-t border-amber-900/10 flex items-baseline gap-1 tabular-nums">
-                      <span className="text-[18px] sm:text-[19px] font-extrabold text-slate-950 leading-none tracking-tight">
+                    <div className="mt-auto pt-1.5 sm:pt-2.5 border-t border-amber-900/10 flex items-baseline gap-1 tabular-nums">
+                      <span className="text-[16px] sm:text-[19px] font-extrabold text-slate-950 leading-none tracking-tight">
                         {trip.startingPrice}
                       </span>
-                      <span className="text-[10px] font-bold uppercase tracking-wide text-[#B45309]">
+                      <span className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wide text-[#B45309]">
                         {trip.currency}
                       </span>
                     </div>
@@ -736,8 +778,8 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                 </Link>
 
                 {/* Card Content */}
-                <div className="p-4 flex flex-col flex-1">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-1.5">
+                <div className="p-3.5 sm:p-4 flex flex-col flex-1">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-1 sm:mb-1.5">
                     <MapPin
                       className={`w-3.5 h-3.5 shrink-0 ${
                         isFeatured ? 'text-[#B45309]' : 'text-[#2D73A5]'
@@ -748,7 +790,7 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                   </div>
 
                   <h3
-                    className={`text-[15px] font-bold text-slate-900 leading-[1.4] tracking-[-0.01em] text-pretty line-clamp-3 min-h-[4.2em] transition-colors ${
+                    className={`text-[14.5px] sm:text-[15px] font-bold text-slate-900 leading-[1.35] sm:leading-[1.4] tracking-[-0.01em] text-pretty line-clamp-3 min-h-[4.05em] sm:min-h-[4.2em] transition-colors ${
                       isFeatured ? 'group-hover:text-[#B45309]' : 'group-hover:text-[#2D73A5]'
                     }`}
                   >
@@ -757,7 +799,7 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                     </Link>
                   </h3>
 
-                  <div className="mt-2.5 mb-3.5 flex items-center justify-between gap-2 text-xs text-slate-600">
+                  <div className="mt-2 mb-2.5 sm:mt-2.5 sm:mb-3.5 flex items-center justify-between gap-2 text-xs text-slate-600">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <Calendar className="w-3.5 h-3.5 text-[#119C63] shrink-0" aria-hidden="true" />
                       <span className="truncate font-medium text-slate-700">{frequency}</span>
@@ -770,8 +812,8 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                   </div>
 
                   {/* Footer Price + Details CTA */}
-                  <div className="mt-auto pt-3.5 border-t border-slate-100">
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="mt-auto pt-2.5 sm:pt-3.5 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-2 mb-1 sm:mb-1.5">
                       <span className="text-[11px] font-medium text-slate-500">
                         {t.tripCard.perPerson}
                       </span>
@@ -784,7 +826,7 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
 
                     <div className="flex items-center justify-between gap-2">
                       <div className="tabular-nums flex items-baseline gap-1 min-w-0">
-                        <span className="text-[21px] font-extrabold text-slate-950 leading-none tracking-tight">
+                        <span className="text-[20px] sm:text-[21px] font-extrabold text-slate-950 leading-none tracking-tight">
                           {trip.startingPrice}
                         </span>
                         <span
@@ -799,7 +841,7 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                       <Link
                         to={`/sejours/${trip.slug}`}
                         draggable={false}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11.5px] sm:text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                           isFeatured
                             ? 'border-amber-700/25 bg-[#FBF4E8] text-[#92400E] group-hover:bg-[#B45309] group-hover:text-white group-hover:border-[#B45309]'
                             : 'border-[#2D73A5]/20 bg-[#EEF5FA]/90 text-[#1D557D] group-hover:bg-[#2D73A5] group-hover:text-white group-hover:border-[#2D73A5]'
@@ -818,10 +860,10 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
             );
           })}
 
-          {/* Final "Discover More Trips" Carousel Card (standard sections only) */}
+          {/* Final "Discover More Trips" Carousel Card (standard sections only, restrained on mobile) */}
           {!isFeatured && (
             <Link
-              to="/sejours"
+              to={section.viewAllHref || '/sejours'}
               draggable={false}
               data-carousel-card
               aria-label={
@@ -829,14 +871,14 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                   ? 'اكتشف جميع رحلاتنا — اكتشف الرحلات'
                   : 'Découvrez tous nos séjours — Voir tous les voyages'
               }
-              className={`group snap-start shrink-0 w-[77vw] max-w-[300px] sm:w-[calc((100%-40px)/2.22)] sm:max-w-none lg:w-[calc((100%-60px)/3.2)] xl:w-[calc((100%-80px)/4.18)] relative flex flex-col justify-between rounded-xl border border-[#2D73A5]/35 overflow-hidden bg-[#0F2940] text-white shadow-[0_1px_3px_rgba(15,23,42,0.08),0_8px_20px_-6px_rgba(15,23,42,0.16)] transition-[transform,box-shadow,border-color] duration-200 ease-out motion-reduce:transition-none min-h-[340px] ${
+              className={`group snap-start shrink-0 w-[78vw] max-w-[305px] sm:w-[calc((100%-40px)/2.22)] sm:max-w-none lg:w-[calc((100%-60px)/3.2)] xl:w-[calc((100%-80px)/4.18)] relative flex flex-col justify-between rounded-xl border border-slate-200/90 sm:border-[#2D73A5]/35 overflow-hidden bg-slate-50/90 sm:bg-[#0F2940] text-slate-900 sm:text-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:shadow-[0_1px_3px_rgba(15,23,42,0.08),0_8px_20px_-6px_rgba(15,23,42,0.16)] transition-[transform,box-shadow,border-color] duration-200 ease-out motion-reduce:transition-none sm:min-h-[340px] ${
                 !isDragging
                   ? 'md:hover:-translate-y-0.5 md:hover:border-[#2D73A5]/65 md:hover:shadow-[0_16px_32px_-12px_rgba(15,23,42,0.26)] motion-reduce:md:hover:translate-y-0'
                   : ''
               }`}
             >
-              {/* Clear travel background with subtle Smart Orga brand tint and restrained readability gradient */}
-              <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+              {/* Clear travel background preserved on desktop; omitted on mobile so it doesn't compete with trip cards */}
+              <div aria-hidden="true" className="hidden sm:block absolute inset-0 overflow-hidden">
                 <SmartImage
                   src={discoveryBgImage}
                   alt=""
@@ -846,33 +888,57 @@ export const TravelSectionCarousel: React.FC<TravelSectionCarouselProps> = ({
                 <div className="absolute inset-0 bg-gradient-to-b from-slate-950/50 via-slate-950/15 to-slate-950/65" />
               </div>
 
-              <div className="relative z-10 flex flex-col justify-between flex-1 p-5 sm:p-6">
+              <div className="relative z-10 flex flex-col justify-between flex-1 p-4 sm:p-6">
                 <div>
                   <div
-                    className="w-11 h-11 rounded-lg bg-slate-950/30 border border-white/30 backdrop-blur-md flex items-center justify-center text-white shadow-xs mb-5 transition-transform duration-200 group-hover:scale-105"
+                    className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg bg-[#EEF5FA] sm:bg-slate-950/30 border border-[#2D73A5]/20 sm:border-white/30 sm:backdrop-blur-md flex items-center justify-center text-[#2D73A5] sm:text-white shadow-xs mb-3.5 sm:mb-5 transition-transform duration-200 group-hover:scale-105"
                     aria-hidden="true"
                   >
-                    <Compass className="w-5 h-5" />
+                    <Compass className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
 
-                  <p className="text-[13px] font-semibold text-sky-100 leading-snug drop-shadow-[0_1px_4px_rgba(15,23,42,0.55)]">
+                  {/* Mobile copy avoids duplicating header CTA when showViewAll is already active */}
+                  <p className="sm:hidden text-[11px] font-semibold uppercase tracking-wider text-[#2D73A5]">
+                    {lang === 'ar' ? 'كتالوج سمارت أورغا' : 'Catalogue Smart Orga'}
+                  </p>
+                  <p className="hidden sm:block text-[13px] font-semibold text-sky-100 leading-snug drop-shadow-[0_1px_4px_rgba(15,23,42,0.55)]">
                     {lang === 'ar'
                       ? 'هل تبحث عن المزيد من المغامرات؟'
                       : 'Envie de découvrir davantage ?'}
                   </p>
 
-                  <h3 className="mt-2 text-[22px] sm:text-2xl font-extrabold text-white leading-[1.22] tracking-[-0.02em] text-balance drop-shadow-[0_2px_8px_rgba(15,23,42,0.55)]">
+                  <h3 className="sm:hidden mt-1.5 text-[17px] font-bold text-slate-900 leading-snug tracking-[-0.01em]">
+                    {section.showViewAll
+                      ? lang === 'ar'
+                        ? 'المزيد من الوجهات والبرامج'
+                        : 'Plus de destinations à explorer'
+                      : lang === 'ar'
+                        ? 'اكتشف جميع رحلاتنا'
+                        : 'Découvrez tous nos séjours'}
+                  </h3>
+                  <h3 className="hidden sm:block mt-2 text-[22px] sm:text-2xl font-extrabold text-white leading-[1.22] tracking-[-0.02em] text-balance drop-shadow-[0_2px_8px_rgba(15,23,42,0.55)]">
                     {lang === 'ar' ? 'اكتشف جميع رحلاتنا' : 'Découvrez tous nos séjours'}
                   </h3>
 
-                  <div className="mt-4 w-10 h-0.5 rounded-full bg-[#119C63] shadow-xs" aria-hidden="true" />
+                  <div className="mt-3 sm:mt-4 w-8 sm:w-10 h-0.5 rounded-full bg-[#2D73A5]/40 sm:bg-[#119C63] shadow-xs" aria-hidden="true" />
                 </div>
 
-                <div className="mt-auto pt-4 border-t border-white/15">
-                  <span className="w-full inline-flex items-center justify-between gap-2 rounded-lg bg-[#119C63] group-hover:bg-[#0D8252] border border-emerald-400/25 px-4 py-2.5 text-xs sm:text-[13px] font-bold text-white shadow-[0_2px_10px_rgba(17,156,99,0.35)] transition-colors">
-                    <span>{lang === 'ar' ? 'اكتشف الرحلات' : 'Voir tous les voyages'}</span>
+                <div className="mt-auto pt-3 sm:pt-4 border-t border-slate-200/80 sm:border-white/15">
+                  <span className="w-full inline-flex items-center justify-between gap-2 rounded-lg bg-white sm:bg-[#119C63] sm:group-hover:bg-[#0D8252] border border-[#2D73A5]/35 sm:border-emerald-400/25 px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-[13px] font-bold text-[#2D73A5] sm:text-white shadow-[0_1px_2px_rgba(45,115,165,0.06)] sm:shadow-[0_2px_10px_rgba(17,156,99,0.35)] transition-colors">
+                    <span className="sm:hidden">
+                      {section.showViewAll
+                        ? lang === 'ar'
+                          ? 'تصفح الكتالوج'
+                          : 'Ouvrir le catalogue'
+                        : lang === 'ar'
+                          ? 'اكتشف الرحلات'
+                          : 'Voir tous les voyages'}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {lang === 'ar' ? 'اكتشف الرحلات' : 'Voir tous les voyages'}
+                    </span>
                     <ArrowRight
-                      className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                      className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-transform duration-200 ${
                         isRtl
                           ? 'rotate-180 group-hover:-translate-x-0.5'
                           : 'group-hover:translate-x-0.5'

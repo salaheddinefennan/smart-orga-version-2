@@ -205,9 +205,14 @@ export const tripPayloadSchema = z
       .optional()
       .default(''),
     categorySlug: z.string().min(1).max(80),
-    destinationSlug: z.string().min(1).max(80),
+    destinationSlug: z.string().trim().max(80).optional().default(''),
     destinationsList: z.array(tripDestinationStopSchema).max(30).optional(),
-    regionKey: z.enum(['north', 'south', 'atlas', 'desert', 'abroad']),
+    regionKey: z
+      .string()
+      .trim()
+      .min(1, 'Région requise')
+      .max(80)
+      .transform((val) => val.toLowerCase()),
     status: z.enum(['draft', 'published']),
     hasBeenPublished: z.boolean().optional(),
     isFeatured: z.boolean(),
@@ -601,6 +606,49 @@ export const teamMemberSchema = z.object({
 
 export const teamListPayloadSchema = z.object({
   team: z.array(teamMemberSchema).max(50),
+});
+
+export const regionItemSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  key: z
+    .string()
+    .trim()
+    .min(2, 'Identifiant de région requis (min. 2 caractères)')
+    .max(60)
+    .transform((v) =>
+      v
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, ''),
+    )
+    .refine(
+      (v) => /^[a-z0-9][a-z0-9_-]*$/.test(v),
+      'Clé de région invalide (lettres minuscules, chiffres et tirets uniquement).',
+    ),
+  nameFr: z.string().trim().min(2, 'Nom français requis').max(120),
+  nameAr: z.string().trim().min(2, 'Nom arabe requis').max(120),
+  isVisible: z.boolean().default(true),
+  sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+});
+
+export const regionsListPayloadSchema = z.object({
+  regions: z
+    .array(regionItemSchema)
+    .max(40)
+    .superRefine((items, ctx) => {
+      const seen = new Set<string>();
+      items.forEach((item, index) => {
+        const k = item.key.toLowerCase();
+        if (seen.has(k)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [index, 'key'],
+            message: `Région en double : "${item.key}" existe déjà.`,
+          });
+        }
+        seen.add(k);
+      });
+    }),
 });
 
 export function sanitizeWhatsappDigits(phone: string): string {

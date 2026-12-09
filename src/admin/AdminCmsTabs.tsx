@@ -11,6 +11,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Smartphone,
   Trash2,
   Upload,
@@ -18,11 +19,14 @@ import {
 } from 'lucide-react';
 import { SmartImage } from '../components/SmartImage';
 import { optimizeImageForUpload } from '../lib/imageOptimizer';
-import { DEFAULT_DEPARTURE_CITIES } from '../lib/tripScheduling';
+import {
+  MOBILE_HERO_OVERLAY_DEFAULTS,
+  resolveMobileHeroBackground,
+} from '../lib/mobileHeroBackground';
+import { DEFAULT_DEPARTURE_CITIES, DEFAULT_REGIONS } from '../lib/tripScheduling';
 import { getValidInstagramUrl, isSafeHttpOrRelativeUrl } from '../lib/validation';
 import type {
   ActivityLog,
-  Destination,
   FaqItem,
   GalleryItem,
   HomepageConfig,
@@ -32,6 +36,7 @@ import type {
   TeamMember,
   Testimonial,
   TripCategory,
+  TripRegion,
 } from '../types/smartorga';
 import { useAdminAuth } from './AdminAuthContext';
 import { MediaPickerModal } from './MediaPickerModal';
@@ -48,6 +53,7 @@ export const AdminHomepageTab: React.FC<
   const { adminFetch } = useAdminAuth();
   const [draft, setDraft] = useState<HomepageConfig>(homepage);
   const [saving, setSaving] = useState(false);
+  const [activeMobileLang, setActiveMobileLang] = useState<'fr' | 'ar'>('fr');
   const [uploadingMobileBg, setUploadingMobileBg] = useState(false);
   const [mobileBgError, setMobileBgError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -64,10 +70,24 @@ export const AdminHomepageTab: React.FC<
     setDraft({ ...draft, sectionOrder: next });
   };
 
-  const applyMobileHeroImage = (newUrl: string) => {
+  const applyMobileHeroImage = (newUrl: string, targetLang: 'fr' | 'ar' = activeMobileLang) => {
     const cleanNext = newUrl.trim();
     if (!cleanNext) return;
     setDraft((prev) => {
+      if (targetLang === 'ar') {
+        const currentUrlAr = (prev.hero.mobileHeroImageUrlAr || '').trim();
+        const shouldStorePrevAr = Boolean(currentUrlAr && currentUrlAr !== cleanNext);
+        return {
+          ...prev,
+          hero: {
+            ...prev.hero,
+            mobileHeroPreviousImageUrlAr: shouldStorePrevAr
+              ? currentUrlAr
+              : prev.hero.mobileHeroPreviousImageUrlAr || '',
+            mobileHeroImageUrlAr: cleanNext,
+          },
+        };
+      }
       const currentUrl = (prev.hero.mobileHeroImageUrl || '').trim();
       const shouldStorePrev = Boolean(currentUrl && currentUrl !== cleanNext);
       return {
@@ -87,6 +107,7 @@ export const AdminHomepageTab: React.FC<
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    const targetLang = activeMobileLang;
     setUploadingMobileBg(true);
     setMobileBgError(null);
     try {
@@ -99,7 +120,10 @@ export const AdminHomepageTab: React.FC<
           mimeType: optimized.mimeType,
           base64Data: optimized.base64Data,
           thumbBase64Data: optimized.thumbBase64Data,
-          altFr: 'Arrière-plan Hero Mobile Smart Orga',
+          altFr:
+            targetLang === 'ar'
+              ? 'Arrière-plan Hero Mobile (Version AR)'
+              : 'Arrière-plan Hero Mobile Smart Orga',
           altAr: 'خلفية الواجهة الرئيسية للهاتف',
           width: optimized.width,
           height: optimized.height,
@@ -110,9 +134,11 @@ export const AdminHomepageTab: React.FC<
       if (!resp.ok) {
         throw new Error(json.error || 'Échec du téléversement de l’image.');
       }
-      applyMobileHeroImage(json.asset.publicUrl);
+      applyMobileHeroImage(json.asset.publicUrl, targetLang);
       await onRefresh();
-      onNotify('Image mobile téléversée. Cliquez sur « Enregistrer » pour publier.');
+      onNotify(
+        `Image mobile (${targetLang.toUpperCase()}) téléversée. Cliquez sur « Enregistrer » pour publier.`,
+      );
     } catch (err) {
       setMobileBgError(err instanceof Error ? err.message : 'Erreur lors du téléversement.');
     } finally {
@@ -121,6 +147,23 @@ export const AdminHomepageTab: React.FC<
   };
 
   const restorePreviousMobileHero = () => {
+    if (activeMobileLang === 'ar') {
+      const prevUrlAr = (draft.hero.mobileHeroPreviousImageUrlAr || '').trim();
+      if (!prevUrlAr) return;
+      const currentUrlAr = (draft.hero.mobileHeroImageUrlAr || '').trim();
+      setDraft((prev) => ({
+        ...prev,
+        hero: {
+          ...prev.hero,
+          mobileHeroImageUrlAr: prevUrlAr,
+          mobileHeroPreviousImageUrlAr:
+            currentUrlAr && currentUrlAr !== prevUrlAr ? currentUrlAr : '',
+        },
+      }));
+      onNotify('Image AR précédente restaurée dans l’aperçu. Pensez à enregistrer.');
+      return;
+    }
+
     const prevUrl = (draft.hero.mobileHeroPreviousImageUrl || '').trim();
     if (!prevUrl) return;
     const currentUrl = (draft.hero.mobileHeroImageUrl || '').trim();
@@ -133,6 +176,20 @@ export const AdminHomepageTab: React.FC<
       },
     }));
     onNotify('Image précédente restaurée dans l’aperçu. Pensez à enregistrer.');
+  };
+
+  const clearArabicCustomMobileHero = () => {
+    const currentUrlAr = (draft.hero.mobileHeroImageUrlAr || '').trim();
+    if (!currentUrlAr) return;
+    setDraft((prev) => ({
+      ...prev,
+      hero: {
+        ...prev.hero,
+        mobileHeroPreviousImageUrlAr: currentUrlAr,
+        mobileHeroImageUrlAr: '',
+      },
+    }));
+    onNotify('La version AR utilise désormais l’image FR par défaut. Pensez à enregistrer.');
   };
 
   const save = async () => {
@@ -155,22 +212,18 @@ export const AdminHomepageTab: React.FC<
     }
   };
 
-  const mobileHeroPreviewUrl =
-    (draft.hero.mobileHeroImageUrl || '').trim() ||
-    (draft.hero.heroImageUrl || '').trim() ||
-    '/src/assets/images/hero_imlil_agafay_1796692158384.jpg';
-  const mobilePosX =
-    typeof draft.hero.mobileHeroPositionX === 'number'
-      ? Math.max(0, Math.min(100, draft.hero.mobileHeroPositionX))
-      : 50;
-  const mobilePosY =
-    typeof draft.hero.mobileHeroPositionY === 'number'
-      ? Math.max(0, Math.min(100, draft.hero.mobileHeroPositionY))
-      : 50;
-  const previousMobileUrl = (draft.hero.mobileHeroPreviousImageUrl || '').trim();
+  const isEditingAr = activeMobileLang === 'ar';
+  const activeMobileBg = resolveMobileHeroBackground(draft.hero, activeMobileLang);
+  const previousMobileUrl = isEditingAr
+    ? (draft.hero.mobileHeroPreviousImageUrlAr || '').trim()
+    : (draft.hero.mobileHeroPreviousImageUrl || '').trim();
+  const currentExplicitUrl = isEditingAr
+    ? (draft.hero.mobileHeroImageUrlAr || '').trim()
+    : (draft.hero.mobileHeroImageUrl || '').trim();
   const canRestorePreviousMobile = Boolean(
-    previousMobileUrl && previousMobileUrl !== (draft.hero.mobileHeroImageUrl || '').trim(),
+    previousMobileUrl && previousMobileUrl !== currentExplicitUrl,
   );
+  const hasCustomArabicImage = Boolean((draft.hero.mobileHeroImageUrlAr || '').trim());
 
   return (
     <div className="space-y-6">
@@ -223,65 +276,119 @@ export const AdminHomepageTab: React.FC<
           </div>
         </div>
 
-        {/* Independent Mobile Hero Background Image + Focal Point Controls */}
+        {/* Independent FR & AR Mobile Hero Background Image + Selective Blur Controls */}
         <div className="pt-4 border-t border-slate-200/80 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                 <Smartphone className="w-4 h-4 text-[#2D73A5]" />
-                <span>Image de fond du Hero Mobile (indépendante du bureau)</span>
+                <span>Arrière-plan & Voile blanc du Hero Mobile (FR / AR indépendants)</span>
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Cette image et son cadrage s’appliquent uniquement à l’affichage mobile sans modifier la version bureau.
+                Configurez séparément l’image, le recadrage et le dégradé blanc de lisibilité pour le français (gauche / LTR) et l’arabe (droite / RTL).
               </p>
+            </div>
+
+            {/* FR / AR Language Config Switcher */}
+            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveMobileLang('fr')}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  !isEditingAr
+                    ? 'bg-white text-[#2D73A5] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Français (LTR)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMobileLang('ar')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  isEditingAr
+                    ? 'bg-white text-[#2D73A5] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>العربية (RTL)</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[9px] font-semibold ${
+                    hasCustomArabicImage
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
+                  {hasCustomArabicImage ? 'Dédiée' : 'Repli FR'}
+                </span>
+              </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-5 items-start">
             {/* Mobile Hero Live Preview Frame */}
             <div className="w-full max-w-[240px] mx-auto lg:mx-0">
-              <div className="relative aspect-[9/11] w-full rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-xs">
+              <div
+                dir={isEditingAr ? 'rtl' : 'ltr'}
+                className="relative aspect-[9/11] w-full rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-xs"
+              >
                 <SmartImage
-                  src={mobileHeroPreviewUrl}
-                  alt="Aperçu cadrage Hero Mobile"
-                  style={{ objectPosition: `${mobilePosX}% ${mobilePosY}%` }}
+                  src={activeMobileBg.imageUrl}
+                  alt={`Aperçu cadrage Hero Mobile (${activeMobileLang.toUpperCase()})`}
+                  style={{ objectPosition: `${activeMobileBg.posX}% ${activeMobileBg.posY}%` }}
                   className="absolute inset-0 w-full h-full object-cover"
                 />
+
+                {/* Live Selective White Gradient Overlay Preview (No Blur) */}
+                {activeMobileBg.overlayEnabled && activeMobileBg.overlayOpacity > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{ backgroundImage: activeMobileBg.overlayGradient }}
+                  />
+                )}
+
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/92 via-white/75 via-60% to-white/15"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white via-white/80 to-transparent"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white from-[12%] via-white/65 via-[44%] to-transparent"
                 />
                 <div className="relative z-10 p-3 flex flex-col justify-between h-full">
                   <div>
                     <span className="inline-block rounded-full border border-[#D4E6F4] bg-white/90 px-2 py-0.5 text-[8px] font-bold uppercase text-[#2D73A5]">
-                      {draft.hero.kickerFr}
+                      {isEditingAr ? draft.hero.kickerAr : draft.hero.kickerFr}
                     </span>
                     <p className="mt-1.5 text-[12px] font-extrabold leading-tight text-slate-900 max-w-[165px]">
-                      {draft.hero.headlineFr}{' '}
-                      <span className="text-[#2D73A5]">{draft.hero.headlineAccentFr}</span>
+                      {isEditingAr ? draft.hero.headlineAr : draft.hero.headlineFr}{' '}
+                      <span className="text-[#2D73A5]">
+                        {isEditingAr ? draft.hero.headlineAccentAr : draft.hero.headlineAccentFr}
+                      </span>
                     </p>
                   </div>
-                  <div className="space-y-1 max-w-[140px]">
-                    <div className="rounded-lg bg-[#2D73A5] px-2.5 py-1 text-[8px] font-bold text-white text-center">
-                      {draft.hero.primaryCtaFr}
+                  <div className="space-y-1 max-w-[130px]">
+                    <div className="rounded-full bg-[#2D73A5] px-2.5 py-1 text-[8px] font-bold text-white text-center">
+                      {isEditingAr ? draft.hero.primaryCtaAr : draft.hero.primaryCtaFr}
                     </div>
-                    <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[8px] font-bold text-slate-800 text-center">
-                      {draft.hero.secondaryCtaFr}
+                    <div className="rounded-full bg-white border border-slate-200 px-2.5 py-1 text-[8px] font-bold text-slate-800 text-center">
+                      {isEditingAr ? draft.hero.secondaryCtaAr : draft.hero.secondaryCtaFr}
                     </div>
                   </div>
                 </div>
               </div>
               <p className="text-[10px] text-slate-400 text-center mt-1.5 tabular-nums">
-                Aperçu mobile · Position {mobilePosX}% / {mobilePosY}%
+                {isEditingAr ? 'Aperçu AR (RTL)' : 'Aperçu FR (LTR)'} · Cadrage {activeMobileBg.posX}% /{' '}
+                {activeMobileBg.posY}% · Voile{' '}
+                {activeMobileBg.overlayEnabled ? `${activeMobileBg.overlayOpacity}%` : 'Désactivé'}
               </p>
             </div>
 
-            {/* Controls: Upload / Replace / Focal Point / Restore */}
+            {/* Controls: Upload / Replace / Focal Point / White Overlay Settings */}
             <div className="space-y-4">
+              {isEditingAr && activeMobileBg.isUsingFallbackImage && (
+                <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 px-3.5 py-2.5 text-[11px] text-sky-900">
+                  Aucune image arabe dédiée n’est définie : l’image française est utilisée automatiquement comme repli, tout en conservant les réglages du dégradé blanc RTL indépendants.
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2">
                 <label className="inline-flex items-center gap-1.5 rounded-xl bg-[#119C63] hover:bg-[#0D8252] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer transition-colors">
                   {uploadingMobileBg ? (
@@ -290,7 +397,11 @@ export const AdminHomepageTab: React.FC<
                     <Upload className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {uploadingMobileBg ? 'Téléversement...' : 'Téléverser une image'}
+                    {uploadingMobileBg
+                      ? 'Téléversement...'
+                      : isEditingAr
+                        ? 'Téléverser image AR'
+                        : 'Téléverser image FR'}
                   </span>
                   <input
                     type="file"
@@ -320,6 +431,17 @@ export const AdminHomepageTab: React.FC<
                     <span>Restaurer l’image précédente</span>
                   </button>
                 )}
+
+                {isEditingAr && hasCustomArabicImage && (
+                  <button
+                    type="button"
+                    onClick={clearArabicCustomMobileHero}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Utiliser l’image FR par défaut</span>
+                  </button>
+                )}
               </div>
 
               {mobileBgError && (
@@ -332,18 +454,16 @@ export const AdminHomepageTab: React.FC<
               <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-800">
-                    Point focal / Recadrage mobile
+                    Point focal / Recadrage mobile ({activeMobileLang.toUpperCase()})
                   </span>
                   <button
                     type="button"
                     onClick={() =>
                       setDraft((prev) => ({
                         ...prev,
-                        hero: {
-                          ...prev.hero,
-                          mobileHeroPositionX: 50,
-                          mobileHeroPositionY: 50,
-                        },
+                        hero: isEditingAr
+                          ? { ...prev.hero, mobileHeroPositionXAr: 50, mobileHeroPositionYAr: 50 }
+                          : { ...prev.hero, mobileHeroPositionX: 50, mobileHeroPositionY: 50 },
                       }))
                     }
                     className="text-[11px] font-semibold text-[#2D73A5] hover:underline cursor-pointer"
@@ -355,48 +475,237 @@ export const AdminHomepageTab: React.FC<
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1 tabular-nums">
-                      <label htmlFor="mobile-hero-pos-x">Position horizontale</label>
-                      <span className="font-semibold text-slate-900">{mobilePosX}%</span>
+                      <label htmlFor={`mobile-hero-pos-x-${activeMobileLang}`}>
+                        Position horizontale
+                      </label>
+                      <span className="font-semibold text-slate-900">{activeMobileBg.posX}%</span>
                     </div>
                     <input
-                      id="mobile-hero-pos-x"
+                      id={`mobile-hero-pos-x-${activeMobileLang}`}
                       type="range"
                       min={0}
                       max={100}
-                      value={mobilePosX}
-                      onChange={(e) =>
+                      value={activeMobileBg.posX}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
                         setDraft((prev) => ({
                           ...prev,
-                          hero: {
-                            ...prev.hero,
-                            mobileHeroPositionX: Number(e.target.value),
-                          },
-                        }))
-                      }
+                          hero: isEditingAr
+                            ? { ...prev.hero, mobileHeroPositionXAr: val }
+                            : { ...prev.hero, mobileHeroPositionX: val },
+                        }));
+                      }}
                       className="w-full accent-[#2D73A5] cursor-pointer"
                     />
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1 tabular-nums">
-                      <label htmlFor="mobile-hero-pos-y">Position verticale</label>
-                      <span className="font-semibold text-slate-900">{mobilePosY}%</span>
+                      <label htmlFor={`mobile-hero-pos-y-${activeMobileLang}`}>
+                        Position verticale
+                      </label>
+                      <span className="font-semibold text-slate-900">{activeMobileBg.posY}%</span>
                     </div>
                     <input
-                      id="mobile-hero-pos-y"
+                      id={`mobile-hero-pos-y-${activeMobileLang}`}
                       type="range"
                       min={0}
                       max={100}
-                      value={mobilePosY}
-                      onChange={(e) =>
+                      value={activeMobileBg.posY}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
                         setDraft((prev) => ({
                           ...prev,
-                          hero: {
-                            ...prev.hero,
-                            mobileHeroPositionY: Number(e.target.value),
-                          },
-                        }))
-                      }
+                          hero: isEditingAr
+                            ? { ...prev.hero, mobileHeroPositionYAr: val }
+                            : { ...prev.hero, mobileHeroPositionY: val },
+                        }));
+                      }}
+                      className="w-full accent-[#2D73A5] cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* White Gradient Overlay Controls (Independent FR / AR) */}
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#2D73A5]" />
+                    <span className="text-xs font-semibold text-slate-800">
+                      Voile / Dégradé blanc ({isEditingAr ? 'AR · Côté droit RTL' : 'FR · Côté gauche LTR'})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const defs = isEditingAr
+                          ? MOBILE_HERO_OVERLAY_DEFAULTS.ar
+                          : MOBILE_HERO_OVERLAY_DEFAULTS.fr;
+                        setDraft((prev) => ({
+                          ...prev,
+                          hero: isEditingAr
+                            ? {
+                                ...prev.hero,
+                                mobileHeroOverlayEnabledAr: defs.enabled,
+                                mobileHeroOverlayOpacityAr: defs.opacity,
+                                mobileHeroOverlayPosXAr: defs.posX,
+                                mobileHeroOverlayPosYAr: defs.posY,
+                                mobileHeroOverlaySizeAr: defs.size,
+                              }
+                            : {
+                                ...prev.hero,
+                                mobileHeroOverlayEnabledFr: defs.enabled,
+                                mobileHeroOverlayOpacityFr: defs.opacity,
+                                mobileHeroOverlayPosXFr: defs.posX,
+                                mobileHeroOverlayPosYFr: defs.posY,
+                                mobileHeroOverlaySizeFr: defs.size,
+                              },
+                        }));
+                      }}
+                      className="text-[11px] font-semibold text-[#2D73A5] hover:underline cursor-pointer"
+                    >
+                      Réinitialiser
+                    </button>
+
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={activeMobileBg.overlayEnabled}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setDraft((prev) => ({
+                            ...prev,
+                            hero: isEditingAr
+                              ? { ...prev.hero, mobileHeroOverlayEnabledAr: checked }
+                              : { ...prev.hero, mobileHeroOverlayEnabledFr: checked },
+                          }));
+                        }}
+                        className="accent-[#2D73A5] w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>{activeMobileBg.overlayEnabled ? 'Activé' : 'Désactivé'}</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-2 gap-3 transition-opacity ${
+                    activeMobileBg.overlayEnabled ? 'opacity-100' : 'opacity-50 pointer-events-none'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1 tabular-nums">
+                      <label htmlFor={`mobile-hero-overlay-opacity-${activeMobileLang}`}>
+                        Opacité / Intensité du voile
+                      </label>
+                      <span className="font-semibold text-slate-900">
+                        {activeMobileBg.overlayOpacity}%
+                      </span>
+                    </div>
+                    <input
+                      id={`mobile-hero-overlay-opacity-${activeMobileLang}`}
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={activeMobileBg.overlayOpacity}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDraft((prev) => ({
+                          ...prev,
+                          hero: isEditingAr
+                            ? { ...prev.hero, mobileHeroOverlayOpacityAr: val }
+                            : { ...prev.hero, mobileHeroOverlayOpacityFr: val },
+                        }));
+                      }}
+                      className="w-full accent-[#2D73A5] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1 tabular-nums">
+                      <label htmlFor={`mobile-hero-overlay-size-${activeMobileLang}`}>
+                        Taille / Couverture du dégradé
+                      </label>
+                      <span className="font-semibold text-slate-900">
+                        {activeMobileBg.overlaySize}%
+                      </span>
+                    </div>
+                    <input
+                      id={`mobile-hero-overlay-size-${activeMobileLang}`}
+                      type="range"
+                      min={15}
+                      max={100}
+                      step={1}
+                      value={activeMobileBg.overlaySize}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDraft((prev) => ({
+                          ...prev,
+                          hero: isEditingAr
+                            ? { ...prev.hero, mobileHeroOverlaySizeAr: val }
+                            : { ...prev.hero, mobileHeroOverlaySizeFr: val },
+                        }));
+                      }}
+                      className="w-full accent-[#2D73A5] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1 tabular-nums">
+                      <label htmlFor={`mobile-hero-overlay-x-${activeMobileLang}`}>
+                        Position horizontale (0% gauche · 100% droite)
+                      </label>
+                      <span className="font-semibold text-slate-900">
+                        {activeMobileBg.overlayPosX}%
+                      </span>
+                    </div>
+                    <input
+                      id={`mobile-hero-overlay-x-${activeMobileLang}`}
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={activeMobileBg.overlayPosX}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDraft((prev) => ({
+                          ...prev,
+                          hero: isEditingAr
+                            ? { ...prev.hero, mobileHeroOverlayPosXAr: val }
+                            : { ...prev.hero, mobileHeroOverlayPosXFr: val },
+                        }));
+                      }}
+                      className="w-full accent-[#2D73A5] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1 tabular-nums">
+                      <label htmlFor={`mobile-hero-overlay-y-${activeMobileLang}`}>
+                        Position verticale (0% haut · 100% bas)
+                      </label>
+                      <span className="font-semibold text-slate-900">
+                        {activeMobileBg.overlayPosY}%
+                      </span>
+                    </div>
+                    <input
+                      id={`mobile-hero-overlay-y-${activeMobileLang}`}
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={activeMobileBg.overlayPosY}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDraft((prev) => ({
+                          ...prev,
+                          hero: isEditingAr
+                            ? { ...prev.hero, mobileHeroOverlayPosYAr: val }
+                            : { ...prev.hero, mobileHeroOverlayPosYFr: val },
+                        }));
+                      }}
                       className="w-full accent-[#2D73A5] cursor-pointer"
                     />
                   </div>
@@ -414,7 +723,7 @@ export const AdminHomepageTab: React.FC<
         defaultFolder="homepage"
         onSelect={(items) => {
           if (items[0]?.url) {
-            applyMobileHeroImage(items[0].url);
+            applyMobileHeroImage(items[0].url, activeMobileLang);
           }
         }}
         onMediaRefresh={onRefresh}
@@ -523,22 +832,99 @@ export const AdminHomepageTab: React.FC<
   );
 };
 
-/* =================== 2. CATEGORIES & DESTINATIONS TAB =================== */
+/* =================== 2. CATEGORIES & REGIONS TAB =================== */
 export const AdminCategoriesTab: React.FC<
-  SaveableProps & { categories: TripCategory[]; destinations: Destination[] }
-> = ({ categories, destinations, onRefresh, onNotify }) => {
+  SaveableProps & { categories: TripCategory[]; regions?: TripRegion[] }
+> = ({ categories, regions = [], onRefresh, onNotify }) => {
   const { adminFetch } = useAdminAuth();
   const [cats, setCats] = useState<TripCategory[]>(categories);
-  const [dests, setDests] = useState<Destination[]>(destinations);
+  const [regs, setRegs] = useState<TripRegion[]>(
+    regions.length > 0 ? regions : DEFAULT_REGIONS,
+  );
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCats(categories);
+  }, [categories]);
+
+  useEffect(() => {
+    setRegs(regions.length > 0 ? regions : DEFAULT_REGIONS);
+  }, [regions]);
+
+  const normalizedKeys = regs.map((r) =>
+    r.key
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, ''),
+  );
+  const duplicateKeyIndices = new Set<number>();
+  const seenKeys = new Map<string, number>();
+  normalizedKeys.forEach((k, idx) => {
+    if (!k) return;
+    if (seenKeys.has(k)) {
+      duplicateKeyIndices.add(seenKeys.get(k)!);
+      duplicateKeyIndices.add(idx);
+    } else {
+      seenKeys.set(k, idx);
+    }
+  });
+  const hasInvalidRegion =
+    duplicateKeyIndices.size > 0 ||
+    regs.some((r, idx) => !normalizedKeys[idx] || r.nameFr.trim().length < 2 || r.nameAr.trim().length < 2);
+
+  const addNewRegion = () => {
+    const existingSet = new Set(normalizedKeys);
+    let n = regs.length + 1;
+    let candidate = `region-${n}`;
+    while (existingSet.has(candidate)) {
+      n += 1;
+      candidate = `region-${n}`;
+    }
+    setRegs([
+      ...regs,
+      {
+        id: `reg-${Date.now()}`,
+        key: candidate,
+        nameFr: 'Nouvelle région',
+        nameAr: 'منطقة جديدة',
+        isVisible: true,
+        sortOrder: regs.length + 1,
+      },
+    ]);
+  };
 
   const saveAll = async () => {
+    setErrorMsg(null);
+    if (duplicateKeyIndices.size > 0) {
+      setErrorMsg('Chaque région doit avoir une clé unique (aucun doublon autorisé).');
+      return;
+    }
+    const preparedRegions = regs.map((r, idx) => ({
+      ...r,
+      key: normalizedKeys[idx] || `region-${idx + 1}`,
+      nameFr: r.nameFr.trim(),
+      nameAr: r.nameAr.trim(),
+      sortOrder: idx + 1,
+    }));
+
     setSaving(true);
     try {
-      await adminFetch('/api/admin/categories', { method: 'PUT', body: JSON.stringify({ categories: cats }) });
-      await adminFetch('/api/admin/destinations', { method: 'PUT', body: JSON.stringify({ destinations: dests }) });
+      await adminFetch('/api/admin/categories', {
+        method: 'PUT',
+        body: JSON.stringify({ categories: cats }),
+      });
+      await adminFetch('/api/admin/regions', {
+        method: 'PUT',
+        body: JSON.stringify({ regions: preparedRegions }),
+      });
       await onRefresh();
-      onNotify('Catégories et destinations enregistrées.');
+      onNotify('Catégories et régions enregistrées.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Erreur lors de l’enregistrement des régions.',
+      );
     } finally {
       setSaving(false);
     }
@@ -628,84 +1014,110 @@ export const AdminCategoriesTab: React.FC<
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-900">Destinations</h2>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Régions (classification géographique)</h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Classification géographique unique utilisée pour filtrer les séjours sur le site et dans le formulaire voyage. Les villes et étapes détaillées (Ouzoud, Marrakech, etc.) sont gérées directement dans chaque fiche séjour.
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() =>
-              setDests([
-                ...dests,
-                {
-                  id: `dest-${Date.now()}`,
-                  slug: `destination-${dests.length + 1}`,
-                  regionKey: 'atlas',
-                  nameFr: 'Nouvelle destination',
-                  nameAr: 'وجهة جديدة',
-                  descriptionFr: '',
-                  descriptionAr: '',
-                  coverImageUrl: '',
-                  isPublished: true,
-                  sortOrder: dests.length + 1,
-                },
-              ])
-            }
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D73A5] cursor-pointer"
+            onClick={addNewRegion}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D73A5] cursor-pointer shrink-0"
           >
-            <Plus className="w-3.5 h-3.5" /> Ajouter
+            <Plus className="w-3.5 h-3.5" /> Ajouter une région
           </button>
         </div>
-        {dests.map((d, idx) => (
-          <div key={d.id} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-            <input
-              type="text"
-              value={d.slug}
-              onChange={(e) => {
-                const next = [...dests];
-                next[idx] = { ...d, slug: e.target.value };
-                setDests(next);
-              }}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-mono-tabular"
-            />
-            <input
-              type="text"
-              value={d.nameFr}
-              onChange={(e) => {
-                const next = [...dests];
-                next[idx] = { ...d, nameFr: e.target.value };
-                setDests(next);
-              }}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
-            />
-            <input
-              type="text"
-              dir="rtl"
-              value={d.nameAr}
-              onChange={(e) => {
-                const next = [...dests];
-                next[idx] = { ...d, nameAr: e.target.value };
-                setDests(next);
-              }}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
-            />
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDests(dests.filter((_, i) => i !== idx))}
-                className="text-red-500 p-1 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+
+        <div className="hidden sm:grid sm:grid-cols-4 gap-2 px-1 text-[11px] font-semibold text-slate-500">
+          <span>Clé unique (URL)</span>
+          <span>Nom (FR)</span>
+          <span>Nom (AR)</span>
+          <span className="text-end">Visibilité / Action</span>
+        </div>
+
+        {regs.map((r, idx) => {
+          const isDup = duplicateKeyIndices.has(idx);
+          return (
+            <div key={r.id} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+              <input
+                type="text"
+                value={r.key}
+                placeholder="ex : atlas"
+                onChange={(e) => {
+                  const next = [...regs];
+                  next[idx] = { ...r, key: e.target.value.toLowerCase() };
+                  setRegs(next);
+                }}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-mono-tabular ${
+                  isDup ? 'border-red-400 bg-red-50/40' : 'border-slate-200'
+                }`}
+              />
+              <input
+                type="text"
+                value={r.nameFr}
+                placeholder="Nom en français"
+                onChange={(e) => {
+                  const next = [...regs];
+                  next[idx] = { ...r, nameFr: e.target.value };
+                  setRegs(next);
+                }}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="text"
+                dir="rtl"
+                value={r.nameAr}
+                placeholder="الاسم بالعربية"
+                onChange={(e) => {
+                  const next = [...regs];
+                  next[idx] = { ...r, nameAr: e.target.value };
+                  setRegs(next);
+                }}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = [...regs];
+                    next[idx] = { ...r, isVisible: !r.isVisible };
+                    setRegs(next);
+                  }}
+                  className={`text-xs font-semibold cursor-pointer ${
+                    r.isVisible ? 'text-emerald-700' : 'text-slate-400'
+                  }`}
+                >
+                  {r.isVisible ? 'Visible' : 'Masquée'}
+                </button>
+                <button
+                  type="button"
+                  disabled={regs.length <= 1}
+                  onClick={() => setRegs(regs.filter((_, i) => i !== idx))}
+                  className="text-red-500 p-1 disabled:opacity-30 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
+
+        {duplicateKeyIndices.size > 0 && (
+          <p className="text-xs font-medium text-red-600">
+            Attention : deux régions utilisent la même clé. Chaque région doit avoir une clé unique.
+          </p>
+        )}
+        {errorMsg && <p className="text-xs font-medium text-red-600">{errorMsg}</p>}
       </div>
 
       <div className="flex justify-end">
         <button
           type="button"
-          disabled={saving}
+          disabled={saving || hasInvalidRegion}
           onClick={saveAll}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#2D73A5] px-6 py-2.5 text-xs font-semibold text-white cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#2D73A5] px-6 py-2.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
         >
           <Save className="w-4 h-4" />
           <span>{saving ? 'Enregistrement...' : 'Enregistrer'}</span>

@@ -21,7 +21,9 @@ import type {
   Testimonial,
   Trip,
   TripCategory,
+  TripRegion,
 } from '../src/types/smartorga.ts';
+import { DEFAULT_REGIONS } from '../src/lib/tripScheduling.ts';
 import {
   createInitialDepartureCitiesSeed,
   createInitialMeetingPointsSeed,
@@ -44,6 +46,7 @@ export interface PersistentDatabase {
   adminUsers: AdminUserRecord[];
   analytics: SiteAnalytics;
   categories: TripCategory[];
+  regions: TripRegion[];
   destinations: Destination[];
   trips: Trip[];
   team: TeamMember[];
@@ -64,6 +67,10 @@ export interface PersistentDatabase {
     salt: string;
     createdAt: string;
   };
+}
+
+export function createDefaultRegions(): TripRegion[] {
+  return DEFAULT_REGIONS.map((r) => ({ ...r }));
 }
 
 export function createDefaultFeaturedSection(trips: Trip[]): HomepageTravelSection {
@@ -144,8 +151,8 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       slug: 'voyages-de-la-semaine',
       titleFr: 'Voyages de la Semaine',
       titleAr: 'رحلات هذا الأسبوع',
-      subtitleFr: 'Départs garantis chaque vendredi depuis Casablanca et Rabat avec transport climatisé et hébergement sélectionné.',
-      subtitleAr: 'انطلاقات مضمونة كل يوم جمعة من الدار البيضاء والرباط مع نقل سياحي مريح وإقامة مختارة.',
+      subtitleFr: 'Départs chaque vendredi depuis Casablanca et Rabat.',
+      subtitleAr: 'انطلاقات كل يوم جمعة من الدار البيضاء والرباط.',
       isActive: true,
       sortOrder: 2,
       sortMode: 'manual',
@@ -170,8 +177,8 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       slug: 'desert-et-grand-sud',
       titleFr: 'Désert, Sahara & Grand Sud',
       titleAr: 'الصحراء والجنوب المغربي',
-      subtitleFr: 'Merzouga, Ouarzazate, Dakhla et nuits étoilées en bivouac supérieur.',
-      subtitleAr: 'مرزوكة، ورزازات، الداخلة وليالي ساحرة تحت النجوم في مخيمات مجهزة.',
+      subtitleFr: 'Merzouga, Ouarzazate, Dakhla et nuits étoilées.',
+      subtitleAr: 'مرزوكة، ورزازات، الداخلة وليالي ساحرة تحت النجوم.',
       isActive: true,
       sortOrder: 3,
       sortMode: 'manual',
@@ -196,8 +203,8 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
       slug: 'offres-speciales',
       titleFr: 'Offres Spéciales & Bons Plans',
       titleAr: 'عروض خاصة وأفضل الأسعار',
-      subtitleFr: 'Profitez de nos tarifs promotionnels sur les séjours les plus appréciés de la saison.',
-      subtitleAr: 'استفد من أسعارنا التفضيلية على أكثر الرحلات طلباً هذا الموسم.',
+      subtitleFr: 'Profitez de nos meilleurs tarifs et offres du moment.',
+      subtitleAr: 'استفد من أفضل الأسعار وعروضنا الحالية.',
       isActive: true,
       sortOrder: 4,
       sortMode: 'price_asc',
@@ -421,6 +428,20 @@ export function createInitialSeedData(): PersistentDatabase {
       mobileHeroPreviousImageUrl: '',
       mobileHeroPositionX: 50,
       mobileHeroPositionY: 50,
+      mobileHeroOverlayEnabledFr: true,
+      mobileHeroOverlayOpacityFr: 52,
+      mobileHeroOverlayPosXFr: 16,
+      mobileHeroOverlayPosYFr: 38,
+      mobileHeroOverlaySizeFr: 58,
+      mobileHeroImageUrlAr: '',
+      mobileHeroPreviousImageUrlAr: '',
+      mobileHeroPositionXAr: 50,
+      mobileHeroPositionYAr: 50,
+      mobileHeroOverlayEnabledAr: true,
+      mobileHeroOverlayOpacityAr: 52,
+      mobileHeroOverlayPosXAr: 84,
+      mobileHeroOverlayPosYAr: 38,
+      mobileHeroOverlaySizeAr: 58,
     },
     trustStats: [
       { id: 'stat-1', value: '4 500+', labelFr: 'Voyageurs ravis', labelAr: 'مسافر سعيد' },
@@ -1862,6 +1883,7 @@ export function createInitialSeedData(): PersistentDatabase {
     adminUsers: createDefaultAdminUsers(settings.contactEmail),
     analytics: createDefaultAnalytics(),
     categories,
+    regions: createDefaultRegions(),
     destinations,
     trips: enrichedTrips,
     team,

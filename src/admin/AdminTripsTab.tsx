@@ -41,6 +41,7 @@ import {
 } from '../lib/tripEditorChecklist';
 import { generateUniqueTripSlug } from '../lib/tripSlug';
 import {
+  DEFAULT_REGIONS,
   computeNextDepartureDate,
   extractDurationNumbersFromText,
   generateDepartureFrequencyLabels,
@@ -67,6 +68,7 @@ import type {
   TripGalleryImage,
   TripImageDisplayMode,
   TripMeetingPointAssignment,
+  TripRegion,
   TripTransportDetails,
 } from '../types/smartorga';
 import {
@@ -92,7 +94,8 @@ import {
 interface AdminTripsTabProps {
   trips: Trip[];
   categories: TripCategory[];
-  destinations: Destination[];
+  regions?: TripRegion[];
+  destinations?: Destination[];
   media: MediaAsset[];
   travelSections?: HomepageTravelSection[];
   settings?: SiteSettings;
@@ -174,30 +177,18 @@ function createDefaultOpenSections(isNew: boolean): Record<TripSectionId, boolea
 
 function createBlankTrip(
   categories: TripCategory[],
-  destinations: Destination[],
+  regions: TripRegion[],
   _media: MediaAsset[],
 ): TripDraft {
-  const defaultDest = destinations[0];
-  const initialStops: TripDestinationStop[] = defaultDest
-    ? [
-        {
-          id: 'stop-1',
-          slug: defaultDest.slug,
-          nameFr: defaultDest.nameFr,
-          nameAr: defaultDest.nameAr,
-          isPrimary: true,
-          sortOrder: 0,
-        },
-      ]
-    : [
-        {
-          id: 'stop-1',
-          nameFr: '',
-          nameAr: '',
-          isPrimary: true,
-          sortOrder: 0,
-        },
-      ];
+  const initialStops: TripDestinationStop[] = [
+    {
+      id: 'stop-1',
+      nameFr: '',
+      nameAr: '',
+      isPrimary: true,
+      sortOrder: 0,
+    },
+  ];
   const initialSchedule: TripDepartureSchedule = {
     mode: 'recurring_weekly',
     weekdays: ['fri'],
@@ -207,13 +198,14 @@ function createBlankTrip(
   };
   const initialFreq = generateDepartureFrequencyLabels(initialSchedule);
   const initialDur = generateDurationLabels(3, 2)!;
+  const defaultRegionKey = regions[0]?.key || 'atlas';
 
   return {
     slug: '',
     categorySlug: categories[0]?.slug || 'nature-randonnee',
-    destinationSlug: defaultDest?.slug || 'imlil-marrakech-agafay',
+    destinationSlug: '',
     destinationsList: initialStops,
-    regionKey: 'atlas',
+    regionKey: defaultRegionKey,
     status: 'draft',
     hasBeenPublished: false,
     isFeatured: false,
@@ -224,8 +216,8 @@ function createBlankTrip(
     departureSchedule: initialSchedule,
     titleFr: '',
     titleAr: '',
-    locationLabelFr: defaultDest?.nameFr || '',
-    locationLabelAr: defaultDest?.nameAr || '',
+    locationLabelFr: '',
+    locationLabelAr: '',
     shortDescriptionFr: '',
     shortDescriptionAr: '',
     fullDescriptionFr: '',
@@ -391,7 +383,8 @@ const EditorSection: React.FC<EditorSectionProps> = ({
 export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
   trips,
   categories,
-  destinations,
+  regions = [],
+  destinations = [],
   media,
   travelSections = [],
   settings,
@@ -404,6 +397,11 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
   const { lang } = useSite();
   const isAr = lang === 'ar';
   const { adminFetch } = useAdminAuth();
+
+  const availableRegions = useMemo(
+    () => (regions && regions.length > 0 ? regions : DEFAULT_REGIONS),
+    [regions],
+  );
 
   const [libraryCities, setLibraryCities] = useState<DepartureCityRecord[]>(departureCitiesLibrary);
   const [libraryMeetingPoints, setLibraryMeetingPoints] =
@@ -665,7 +663,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
       setOpenSections(initialOpen);
       setSavedSnapshot(buildSnapshot(cloned, nextSections));
     } else {
-      const blank = createBlankTrip(categories, destinations, media);
+      const blank = createBlankTrip(categories, availableRegions, media);
       setSlugLocked(false);
       setEditingId('new');
       setDraft(blank);
@@ -722,7 +720,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
 
       const syncedDestinations = syncTripDestinationFields(
         draft.destinationsList || [],
-        draft.destinationSlug,
+        draft.destinationSlug || draft.regionKey || 'maroc',
         destinations,
       );
 
@@ -761,7 +759,9 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
           : generateUniqueTripSlug(
               draft.titleFr || draft.slug || '',
               otherTripSlugs,
-              draft.destinationSlug || 'sejour',
+              syncedDestinations.destinationsList[0]?.nameFr ||
+                draft.regionKey ||
+                'sejour',
             );
 
       const cleaned: TripDraft = {
@@ -770,7 +770,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
         status: targetStatus,
         hasBeenPublished: slugLocked || targetStatus === 'published',
         destinationSlug:
-          syncedDestinations.destinationSlug || draft.destinationSlug || destinations[0]?.slug || 'maroc',
+          syncedDestinations.destinationSlug || draft.destinationSlug || draft.regionKey || 'maroc',
         destinationsList:
           syncedDestinations.destinationsList.length > 0
             ? syncedDestinations.destinationsList
@@ -1422,15 +1422,19 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
               <select
                 value={draft.regionKey}
                 onChange={(e) =>
-                  setDraft({ ...draft, regionKey: e.target.value as Trip['regionKey'] })
+                  setDraft({ ...draft, regionKey: e.target.value })
                 }
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
               >
-                <option value="atlas">Région de l’Atlas</option>
-                <option value="desert">Désert du Maroc</option>
-                <option value="north">Nord du Maroc</option>
-                <option value="south">Sud du Maroc</option>
-                <option value="abroad">Voyage à l’étranger</option>
+                {availableRegions.map((reg) => (
+                  <option key={reg.id} value={reg.key}>
+                    {isAr ? reg.nameAr : reg.nameFr}
+                  </option>
+                ))}
+                {draft.regionKey &&
+                  !availableRegions.some((r) => r.key === draft.regionKey) && (
+                    <option value={draft.regionKey}>{draft.regionKey}</option>
+                  )}
               </select>
             </div>
             <div>
@@ -1496,12 +1500,11 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
 
           <MultiDestinationBuilder
             stops={draft.destinationsList || []}
-            catalogDestinations={destinations}
             isAr={isAr}
             onChange={(nextStops) => {
               const synced = syncTripDestinationFields(
                 nextStops,
-                draft.destinationSlug,
+                draft.destinationSlug || draft.regionKey || 'maroc',
                 destinations,
               );
               setDraft({

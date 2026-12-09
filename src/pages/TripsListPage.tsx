@@ -6,12 +6,16 @@ import { useSite } from '../context/SiteContext';
 import { usePageSeo } from '../lib/seo';
 
 export const TripsListPage: React.FC = () => {
-  const { lang, t } = useSite();
+  const { lang, t, data } = useSite();
   const [params] = useSearchParams();
 
   const initialCategory = params.get('category') || '';
-  const initialDestination = params.get('destination') || '';
-  const initialRegion = params.get('region') || 'all';
+  const regionParam = params.get('region') || '';
+  const legacyDestParam = params.get('destination') || '';
+  const resolvedLegacyRegion = legacyDestParam
+    ? (data?.destinations || []).find((d) => d.slug === legacyDestParam)?.regionKey || ''
+    : '';
+  const initialRegion = regionParam || resolvedLegacyRegion || 'all';
   const initialPopularOnly = params.get('popular') === '1';
 
   usePageSeo({
@@ -22,7 +26,7 @@ export const TripsListPage: React.FC = () => {
     description:
       lang === 'ar'
         ? 'تصفح جميع الرحلات المنظمة مع سمارت أورغا: الصحراء، الجبال، الشواطئ ومدن الشمال.'
-        : 'Explorez tous les voyages organisés Smart Orga au Maroc avec filtres par destination, catégorie et budget.',
+        : 'Explorez tous les voyages organisés Smart Orga au Maroc avec filtres par région, catégorie et budget.',
     canonicalPath: '/sejours',
   });
 
@@ -39,9 +43,8 @@ export const TripsListPage: React.FC = () => {
       </div>
 
       <TripSearchSection
-        key={`${initialCategory}-${initialDestination}-${initialRegion}-${initialPopularOnly}`}
+        key={`${initialCategory}-${initialRegion}-${initialPopularOnly}`}
         initialCategory={initialCategory}
-        initialDestination={initialDestination}
         initialRegion={initialRegion}
         initialPopularOnly={initialPopularOnly}
         pageSize={12}
