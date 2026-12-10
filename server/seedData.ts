@@ -324,6 +324,51 @@ export function createDefaultAnalytics(): SiteAnalytics {
 
 const nowIso = new Date().toISOString();
 
+export function createDefaultWhyChooseUsItems(): HomepageConfig['whyChooseUs']['items'] {
+  return [
+    {
+      id: 'why-1',
+      icon: 'bus',
+      titleFr: 'Transport & Hébergement',
+      titleAr: 'النقل والإقامة',
+      descriptionFr:
+        'Minibus et autocars récents et confortables. Hébergements contrôlés, chambres privatisées et bivouacs de qualité.',
+      descriptionAr:
+        'حافلات وميني باص سياحية حديثة ومريحة، مع إقامات مختارة بعناية وغرف خاصة ومخيمات عالية الجودة.',
+    },
+    {
+      id: 'why-2',
+      icon: 'users',
+      titleFr: 'Ambiance & Accompagnement',
+      titleAr: 'أجواء جماعية ومرافقة',
+      descriptionFr:
+        'Une ambiance conviviale et des accompagnateurs passionnés pour vous faire découvrir les régions visitées.',
+      descriptionAr:
+        'أجواء دافئة ومرافقة من مرشدين شغوفين لاكتشاف سحر وثقافة كل منطقة تزورونها.',
+    },
+    {
+      id: 'why-3',
+      icon: 'shield',
+      titleFr: 'Tarifs 100% Transparents',
+      titleAr: 'أسعار شفافة 100%',
+      descriptionFr:
+        'Tout ce qui est inclus est clairement indiqué à l’avance. Zéro mauvaise surprise ou frais cachés.',
+      descriptionAr:
+        'كل ما يشمله البرنامج موضح مسبقاً بكل شفافية. بدون أي مفاجآت أو مصاريف خفية.',
+    },
+    {
+      id: 'why-4',
+      icon: 'phone',
+      titleFr: 'Support WhatsApp 7j/7',
+      titleAr: 'دعم واتساب 7/7',
+      descriptionFr:
+        'Une équipe réactive à votre écoute pour préparer votre voyage et vous assister.',
+      descriptionAr:
+        'فريق متجاوب رهن إشارتكم لمساعدتكم في التحضير لرحلتكم ومرافقتكم طوال الطريق.',
+    },
+  ];
+}
+
 export function createInitialSeedData(): PersistentDatabase {
   const settings: SiteSettings = {
     companyName: 'Smart Orga',
@@ -469,68 +514,7 @@ export function createInitialSeedData(): PersistentDatabase {
         'Depuis plus de 5 ans, nous sélectionnons les meilleurs itinéraires pour vous offrir une expérience marocaine authentique et sereine.',
       subtitleAr:
         'منذ أكثر من 5 سنوات، نختار بعناية أفضل المسارات لنمنحكم تجربة مغربية أصيلة ومنظمة بكل احترافية.',
-      items: [
-        {
-          id: 'why-1',
-          icon: 'bus',
-          titleFr: 'Transport Touristique Confort',
-          titleAr: 'نقل سياحي مريح وآمن',
-          descriptionFr:
-            'Minibus et autocars récents tout confort, climatisés avec chauffeurs professionnels chevronnés.',
-          descriptionAr:
-            'حافلات وميني باص سياحية حديثة ومكيفة مع سائقين محترفين ذوي خبرة عالية.',
-        },
-        {
-          id: 'why-2',
-          icon: 'hotel',
-          titleFr: 'Hôtels & Bivouacs Contrôlés',
-          titleAr: 'فنادق ومخيمات مختارة بعناية',
-          descriptionFr:
-            'Chambres privatisées, bivouacs supérieurs dans le désert avec sanitaires et eau chaude garantie.',
-          descriptionAr:
-            'غرف مريحة ومخيمات صحراوية عالية الجودة مجهزة بكافة وسائل الراحة والنظافة.',
-        },
-        {
-          id: 'why-3',
-          icon: 'users',
-          titleFr: 'Ambiance de Groupe Conviviale',
-          titleAr: 'أجواء جماعية دافئة وودودة',
-          descriptionFr:
-            'Une communauté bienveillante de voyageurs où chacun se sent chez soi et noue des amitiés durables.',
-          descriptionAr:
-            'مجتمع مترابط من المسافرين حيث يشعر الجميع بالراحة ويكوّن صداقات جميلة تدوم.',
-        },
-        {
-          id: 'why-4',
-          icon: 'shield',
-          titleFr: 'Tarifs 100% Transparents',
-          titleAr: 'أسعار شفافة 100%',
-          descriptionFr:
-            'Tout ce qui est inclus est clairement listé à l’avance. Zéro mauvaise surprise ou frais cachés sur place.',
-          descriptionAr:
-            'كل ما يشمله البرنامج موضح مسبقاً بدقة. بدون أي مصاريف مخفية أو مفاجآت.',
-        },
-        {
-          id: 'why-5',
-          icon: 'heart',
-          titleFr: 'Guides & Accompagnateurs Locaux',
-          titleAr: 'مرشدون ومرافقون محليون',
-          descriptionFr:
-            'Des passionnés natifs des régions visitées pour vous faire découvrir les secrets et légendes du Maroc.',
-          descriptionAr:
-            'شغوفون من أبناء المناطق المزورة لاكتشاف أسرار وثقافة وجمال كل وجهة مغربية.',
-        },
-        {
-          id: 'why-6',
-          icon: 'phone',
-          titleFr: 'Support WhatsApp 7j/7',
-          titleAr: 'دعم واتساب 7 أيام في الأسبوع',
-          descriptionFr:
-            'Une équipe réactive à votre écoute pour préparer vos bagages, vérifier vos horaires et vous assister.',
-          descriptionAr:
-            'فريق سريع الاستجابة رهن إشارتكم لمساعدتكم قبل وأثناء وبعد الرحلة.',
-        },
-      ],
+      items: createDefaultWhyChooseUsItems(),
     },
     pillars: {
       titleFr: 'Nos 4 Piliers Fondamentaux',

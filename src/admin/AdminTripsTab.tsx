@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
-  Bus,
   CheckCircle2,
   ChevronDown,
   ChevronsDownUp,
@@ -12,7 +11,6 @@ import {
   Copy,
   Edit3,
   ExternalLink,
-  Hotel,
   Image as ImageIcon,
   Info,
   Layers,
@@ -28,11 +26,7 @@ import {
 import { RichTextEditor } from '../components/RichTextEditor';
 import { SmartImage } from '../components/SmartImage';
 import { useSite } from '../context/SiteContext';
-import {
-  ACCOMMODATION_TYPE_OPTIONS,
-  formatLegacyItineraryAsHtml,
-  TRANSPORT_TYPE_OPTIONS,
-} from '../lib/tripContent';
+import { formatLegacyItineraryAsHtml } from '../lib/tripContent';
 import {
   analyzeTripCompletion,
   syncPricingWithPackages,
@@ -51,7 +45,6 @@ import {
   syncTripDestinationFields,
 } from '../lib/tripScheduling';
 import type {
-  AccommodationType,
   BookingRequest,
   DepartureCityRecord,
   Destination,
@@ -59,17 +52,13 @@ import type {
   MediaAsset,
   MeetingPointRecord,
   SiteSettings,
-  TransportType,
   Trip,
-  TripAccommodationDetails,
   TripCategory,
   TripDepartureSchedule,
   TripDestinationStop,
   TripGalleryImage,
   TripImageDisplayMode,
-  TripMeetingPointAssignment,
   TripRegion,
-  TripTransportDetails,
 } from '../types/smartorga';
 import {
   formatMeetingPointsSummary,
@@ -111,37 +100,7 @@ type TripDraft = Omit<Trip, 'id' | 'viewCount' | 'createdAt' | 'updatedAt'>;
 type PickerContext =
   | { kind: 'cover' }
   | { kind: 'gallery' }
-  | { kind: 'accommodation' }
-  | { kind: 'transport' }
   | { kind: 'richtext'; insertFn: (url: string, alt?: string) => void };
-
-function createDefaultAccommodation(): TripAccommodationDetails {
-  return {
-    type: '',
-    customTypeFr: '',
-    customTypeAr: '',
-    establishmentName: '',
-    nights: null,
-    descriptionFr: '',
-    descriptionAr: '',
-    detailsFr: '',
-    detailsAr: '',
-    photos: [],
-  };
-}
-
-function createDefaultTransport(): TripTransportDetails {
-  return {
-    types: [],
-    customTypeFr: '',
-    customTypeAr: '',
-    descriptionFr: '',
-    descriptionAr: '',
-    detailsFr: '',
-    detailsAr: '',
-    photos: [],
-  };
-}
 
 const ALL_SECTION_IDS: TripSectionId[] = [
   'general',
@@ -152,8 +111,6 @@ const ALL_SECTION_IDS: TripSectionId[] = [
   'program',
   'media',
   'pricing',
-  'accommodation',
-  'transport',
   'services',
   'logistics_seo',
 ];
@@ -168,10 +125,8 @@ function createDefaultOpenSections(isNew: boolean): Record<TripSectionId, boolea
     program: false,
     media: isNew,
     pricing: isNew,
-    accommodation: false,
-    transport: false,
     services: false,
-    logistics_seo: false,
+    logistics_seo: isNew,
   };
 }
 
@@ -253,10 +208,8 @@ function createBlankTrip(
     pricingOptions: [],
     accommodationFr: '',
     accommodationAr: '',
-    accommodation: createDefaultAccommodation(),
     transportFr: '',
     transportAr: '',
-    transport: createDefaultTransport(),
     cancellationPolicyFr: '',
     cancellationPolicyAr: '',
     useDefaultCancellationPolicy: true,
@@ -584,37 +537,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
         cloned.programAr = cloned.programAr ?? '';
       }
 
-      // Hydrate structured accommodation if missing (do NOT guess 'hotel')
-      if (!cloned.accommodation) {
-        cloned.accommodation = {
-          ...createDefaultAccommodation(),
-          descriptionFr: cloned.accommodationFr || '',
-          descriptionAr: cloned.accommodationAr || '',
-        };
-      } else {
-        cloned.accommodation = {
-          ...createDefaultAccommodation(),
-          ...cloned.accommodation,
-          photos: cloned.accommodation.photos || [],
-        };
-      }
-
-      // Hydrate structured transport if missing
-      if (!cloned.transport) {
-        cloned.transport = {
-          ...createDefaultTransport(),
-          descriptionFr: cloned.transportFr || '',
-          descriptionAr: cloned.transportAr || '',
-        };
-      } else {
-        cloned.transport = {
-          ...createDefaultTransport(),
-          ...cloned.transport,
-          types: cloned.transport.types || [],
-          photos: cloned.transport.photos || [],
-        };
-      }
-
       cloned.pricingOptions = (cloned.pricingOptions || []).map((opt) => ({
         ...opt,
         benefitsFr: opt.benefitsFr || [],
@@ -734,8 +656,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
         return;
       }
 
-      const acc = draft.accommodation || createDefaultAccommodation();
-      const tr = draft.transport || createDefaultTransport();
       const cleanedPricingInput = draft.pricingOptions.map((opt) => ({
         ...opt,
         labelFr: opt.labelFr.trim(),
@@ -798,20 +718,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
         startingPrice: syncedPricing.startingPrice,
         previousPrice: syncedPricing.previousPrice,
         pricingOptions: syncedPricing.pricingOptions,
-        accommodation: {
-          ...acc,
-          nights: acc.nights && acc.nights > 0 ? Number(acc.nights) : null,
-          photos: acc.photos || [],
-        },
-        accommodationFr: acc.descriptionFr || '',
-        accommodationAr: acc.descriptionAr || '',
-        transport: {
-          ...tr,
-          types: tr.types || [],
-          photos: tr.photos || [],
-        },
-        transportFr: tr.descriptionFr || '',
-        transportAr: tr.descriptionAr || '',
       };
 
       if (targetStatus === 'published') {
@@ -1017,24 +923,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
 
     if (pickerContext.kind === 'gallery') {
       setDraft({ ...draft, gallery: [...draft.gallery, ...toGalleryItems] });
-    } else if (pickerContext.kind === 'accommodation') {
-      const prevAcc = draft.accommodation || createDefaultAccommodation();
-      setDraft({
-        ...draft,
-        accommodation: {
-          ...prevAcc,
-          photos: [...(prevAcc.photos || []), ...toGalleryItems],
-        },
-      });
-    } else if (pickerContext.kind === 'transport') {
-      const prevTr = draft.transport || createDefaultTransport();
-      setDraft({
-        ...draft,
-        transport: {
-          ...prevTr,
-          photos: [...(prevTr.photos || []), ...toGalleryItems],
-        },
-      });
     } else if (pickerContext.kind === 'richtext') {
       const first = items[0];
       pickerContext.insertFn(first.url, first.altFr || first.altAr || '');
@@ -1042,26 +930,12 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
   };
 
   if (editingId && draft && completion) {
-    const acc = draft.accommodation || createDefaultAccommodation();
-    const tr = draft.transport || createDefaultTransport();
     const hasPackages = draft.pricingOptions.length > 0;
     const syncedPricingPreview = syncPricingWithPackages(
       draft.startingPrice,
       draft.previousPrice,
       draft.pricingOptions,
     );
-
-    const toggleTransportType = (typeVal: TransportType) => {
-      const current = tr.types || [];
-      const exists = current.includes(typeVal);
-      const nextTypes = exists
-        ? current.filter((tItem) => tItem !== typeVal)
-        : [...current, typeVal];
-      setDraft({
-        ...draft,
-        transport: { ...tr, types: nextTypes },
-      });
-    };
 
     const appendServiceTemplate = (
       kind: 'inclusion' | 'exclusion',
@@ -1134,11 +1008,7 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
           isOpen={Boolean(pickerContext)}
           onClose={() => setPickerContext(null)}
           media={media}
-          multiSelect={
-            pickerContext?.kind === 'gallery' ||
-            pickerContext?.kind === 'accommodation' ||
-            pickerContext?.kind === 'transport'
-          }
+          multiSelect={pickerContext?.kind === 'gallery'}
           onSelect={handlePickerSelect}
           onMediaRefresh={onRefresh}
           isAr={isAr}
@@ -2195,361 +2065,10 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
           )}
         </EditorSection>
 
-        {/* 9. Accommodation */}
-        <EditorSection
-          id="accommodation"
-          title={isAr ? '9. الإقامة' : '9. Hébergement'}
-          subtitle={
-            isAr
-              ? 'اختياري (فندق، رياض، مخيم صحراوي، أنواع متعددة...) — يُخفى إذا تُرك فارغاً'
-              : 'Optionnel : Hôtel, Appartement, Riad, Camp du désert, Bivouac, Plusieurs types... (masqué si vide)'
-          }
-          icon={<Hotel className="w-4 h-4" />}
-          isOpen={openSections.accommodation}
-          onToggle={() => toggleSectionOpen('accommodation')}
-          summary={completion.sections.accommodation}
-          isAr={isAr}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500">
-              {isAr
-                ? 'جميع حقول الإقامة اختيارية وتُدار بشكل مستقل عن النقل.'
-                : 'Tous les champs d’hébergement sont facultatifs et indépendants du transport.'}
-            </span>
-            {completion.sections.accommodation.status === 'optional_filled' && (
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft({
-                    ...draft,
-                    accommodation: createDefaultAccommodation(),
-                    accommodationFr: '',
-                    accommodationAr: '',
-                  })
-                }
-                className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
-              >
-                {isAr ? 'مسح الإقامة' : 'Effacer l’hébergement'}
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Type d’hébergement (optionnel)
-              </label>
-              <select
-                value={acc.type}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: {
-                      ...acc,
-                      type: e.target.value as AccommodationType | '',
-                    },
-                  })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              >
-                <option value="">— Aucun / Non spécifié —</option>
-                {ACCOMMODATION_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {isAr ? opt.labelAr : opt.labelFr}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nom de l’établissement (optionnel)
-              </label>
-              <input
-                type="text"
-                placeholder="Ex : Riad Atlas / Camp Dunes..."
-                value={acc.establishmentName || ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: { ...acc, establishmentName: e.target.value },
-                  })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nombre de nuits (optionnel)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={90}
-                placeholder="Ex : 2"
-                value={acc.nights ?? ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: {
-                      ...acc,
-                      nights: e.target.value ? Number(e.target.value) : null,
-                    },
-                  })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums"
-              />
-            </div>
-          </div>
-
-          {(acc.type === 'autre' || acc.type === 'multiple') && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-sky-50/70 p-3 rounded-xl border border-sky-200">
-              <input
-                type="text"
-                placeholder={
-                  acc.type === 'multiple'
-                    ? 'Précisez les hébergements (FR, opt.) — ex : Riad + Bivouac'
-                    : 'Type personnalisé (FR) — ex : Refuge de montagne'
-                }
-                value={acc.customTypeFr || ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: { ...acc, customTypeFr: e.target.value },
-                  })
-                }
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                dir="rtl"
-                placeholder={
-                  acc.type === 'multiple'
-                    ? 'توضيح أنواع الإقامة (AR، اختياري)'
-                    : 'نوع الإقامة المخصص (AR)'
-                }
-                value={acc.customTypeAr || ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: { ...acc, customTypeAr: e.target.value },
-                  })
-                }
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2" dir="ltr">
-              <textarea
-                rows={2}
-                placeholder="Description de l’hébergement (FR, optionnel)"
-                value={acc.descriptionFr || ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: { ...acc, descriptionFr: e.target.value },
-                  })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-              <textarea
-                rows={2}
-                placeholder="Détails complémentaires : confort, chambres, vue, pension... (FR, opt.)"
-                value={acc.detailsFr || ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: { ...acc, detailsFr: e.target.value },
-                  })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="space-y-2" dir="rtl">
-              <textarea
-                rows={2}
-                placeholder="وصف الإقامة بالعربية (اختياري)"
-                value={acc.descriptionAr || ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: { ...acc, descriptionAr: e.target.value },
-                  })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-              <textarea
-                rows={2}
-                placeholder="تفاصيل إضافية: الغرف، الوجبات، التجهيزات... (اختياري)"
-                value={acc.detailsAr || ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    accommodation: { ...acc, detailsAr: e.target.value },
-                  })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-          </div>
-
-          <PhotoArrayManager
-            title={`Photos de l’hébergement (${(acc.photos || []).length})`}
-            photos={acc.photos || []}
-            onChange={(nextPhotos) =>
-              setDraft({
-                ...draft,
-                accommodation: { ...acc, photos: nextPhotos },
-              })
-            }
-            onAddClick={() => setPickerContext({ kind: 'accommodation' })}
-            emptyLabel="Aucune photo d’hébergement (optionnel)."
-          />
-        </EditorSection>
-
-        {/* 10. Transportation */}
-        <EditorSection
-          id="transport"
-          title={isAr ? '10. النقل والمواصلات' : '10. Transport'}
-          subtitle={
-            isAr
-              ? 'اختياري ومستقل عن الإقامة — يُخفى تلقائياً إذا تُرك فارغاً'
-              : 'Optionnel et indépendant de l’hébergement — masqué si vide'
-          }
-          icon={<Bus className="w-4 h-4" />}
-          isOpen={openSections.transport}
-          onToggle={() => toggleSectionOpen('transport')}
-          summary={completion.sections.transport}
-          isAr={isAr}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="block text-xs font-semibold text-slate-700">
-              Modes de transport inclus (optionnel)
-            </span>
-            {completion.sections.transport.status === 'optional_filled' && (
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft({
-                    ...draft,
-                    transport: createDefaultTransport(),
-                    transportFr: '',
-                    transportAr: '',
-                  })
-                }
-                className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
-              >
-                {isAr ? 'مسح النقل' : 'Effacer le transport'}
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {TRANSPORT_TYPE_OPTIONS.map((opt) => {
-              const checked = (tr.types || []).includes(opt.value);
-              return (
-                <label
-                  key={opt.value}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
-                    checked
-                      ? 'border-[#2D73A5] bg-[#2D73A5]/10 text-[#2D73A5]'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleTransportType(opt.value)}
-                  />
-                  <span>{isAr ? opt.labelAr : opt.labelFr}</span>
-                </label>
-              );
-            })}
-          </div>
-
-          {(tr.types || []).includes('autre') && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-sky-50/70 p-3 rounded-xl border border-sky-200">
-              <input
-                type="text"
-                placeholder="Autre moyen de transport (FR) — ex : 4x4 Sahara"
-                value={tr.customTypeFr || ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, transport: { ...tr, customTypeFr: e.target.value } })
-                }
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                dir="rtl"
-                placeholder="وسيلة نقل أخرى (AR)"
-                value={tr.customTypeAr || ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, transport: { ...tr, customTypeAr: e.target.value } })
-                }
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2" dir="ltr">
-              <textarea
-                rows={2}
-                placeholder="Description du transport (FR, optionnel)"
-                value={tr.descriptionFr || ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, transport: { ...tr, descriptionFr: e.target.value } })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-              <textarea
-                rows={2}
-                placeholder="Détails complémentaires (climatisation, transferts, bagages... FR)"
-                value={tr.detailsFr || ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, transport: { ...tr, detailsFr: e.target.value } })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="space-y-2" dir="rtl">
-              <textarea
-                rows={2}
-                placeholder="وصف النقل بالعربية (اختياري)"
-                value={tr.descriptionAr || ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, transport: { ...tr, descriptionAr: e.target.value } })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-              <textarea
-                rows={2}
-                placeholder="تفاصيل إضافية للنقل بالعربية (اختياري)"
-                value={tr.detailsAr || ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, transport: { ...tr, detailsAr: e.target.value } })
-                }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-          </div>
-
-          <PhotoArrayManager
-            title={`Photos du transport (${(tr.photos || []).length})`}
-            photos={tr.photos || []}
-            onChange={(nextPhotos) =>
-              setDraft({ ...draft, transport: { ...tr, photos: nextPhotos } })
-            }
-            onAddClick={() => setPickerContext({ kind: 'transport' })}
-            emptyLabel="Aucune photo de transport (optionnel)."
-          />
-        </EditorSection>
-
-        {/* 11. Included & Excluded Services */}
+        {/* 9. Included & Excluded Services */}
         <EditorSection
           id="services"
-          title={isAr ? '11. الخدمات المشمولة وغير المشمولة' : '11. Services inclus & non inclus'}
+          title={isAr ? '9. الخدمات المشمولة وغير المشمولة' : '9. Services inclus & non inclus'}
           subtitle={
             isAr
               ? 'اختياري : أضف، عدّل، احذف أو أعد الترتيب بحرية (يُخفى إذا تُرك فارغاً)'
@@ -2632,18 +2151,18 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
           </div>
         </EditorSection>
 
-        {/* 12. Departure Cities, Meeting Points & SEO */}
+        {/* 10. Departure Cities, Meeting Points & SEO */}
         <EditorSection
           id="logistics_seo"
           title={
             isAr
-              ? '12. مدن الانطلاق، نقاط التجمع و SEO'
-              : '12. Villes de départ, Points de rencontre & SEO'
+              ? '10. مدن الانطلاق، نقاط التجمع و SEO'
+              : '10. Villes de départ, Points de rencontre & SEO'
           }
           subtitle={
             isAr
-              ? 'مدن الانطلاق (إجباري للنشر) والمعلومات العملية و SEO الاختيارية'
-              : 'Villes de départ (requises pour publier), points de rendez-vous et métadonnées SEO'
+              ? 'مدن الانطلاق (إجباري للنشر) ونقاط التجمع وإعدادات SEO الاختيارية'
+              : 'Villes de départ (requises pour publier), points de rencontre et métadonnées SEO'
           }
           icon={<Info className="w-4 h-4" />}
           isOpen={openSections.logistics_seo}
@@ -2723,53 +2242,6 @@ export const AdminTripsTab: React.FC<AdminTripsTabProps> = ({
             onSaveMeetingPointToLibrary={saveMeetingPointToLibrary}
             isAr={isAr}
           />
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <textarea
-              rows={2}
-              dir="ltr"
-              placeholder="Points de rendez-vous & horaires (FR, optionnel)"
-              value={draft.meetingPointsFr}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  meetingPointsFr: e.target.value,
-                  meetingPointsAutoSync: false,
-                })
-              }
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-            <textarea
-              rows={2}
-              dir="rtl"
-              placeholder="نقاط التجمع ومواعيد الانطلاق (AR، اختياري)"
-              value={draft.meetingPointsAr}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  meetingPointsAr: e.target.value,
-                  meetingPointsAutoSync: false,
-                })
-              }
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-            <textarea
-              rows={2}
-              dir="ltr"
-              placeholder="Informations pratiques (équipement, tenue, documents... FR, opt.)"
-              value={draft.importantInfoFr}
-              onChange={(e) => setDraft({ ...draft, importantInfoFr: e.target.value })}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-            <textarea
-              rows={2}
-              dir="rtl"
-              placeholder="معلومات مهمة للمسافر (AR، اختياري)"
-              value={draft.importantInfoAr}
-              onChange={(e) => setDraft({ ...draft, importantInfoAr: e.target.value })}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-            />
-          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
             <input

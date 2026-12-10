@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
@@ -16,8 +16,11 @@ import {
   Instagram,
   Leaf,
   MessageCircle,
+  MessageSquare,
   Mountain,
+  Pencil,
   Phone,
+  Quote,
   ShieldCheck,
   Sparkles,
   Star,
@@ -35,6 +38,7 @@ import { resolveMobileHeroBackground } from '../lib/mobileHeroBackground';
 import { usePageSeo } from '../lib/seo';
 import { isFeaturedHighlightSection } from '../lib/travelSections';
 import { getValidInstagramUrl } from '../lib/validation';
+import type { TeamMember } from '../types/smartorga';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   bus: Bus,
@@ -110,6 +114,25 @@ function getFeatureAccent(iconKey: string, index: number): FeatureAccentStyle {
   );
 }
 
+const COMPACT_MOBILE_WHY_DESCRIPTIONS: Record<string, { fr: string; ar: string }> = {
+  'why-1': {
+    fr: 'Minibus confortables, hôtels contrôlés et bivouacs de qualité.',
+    ar: 'حافلات مريحة، فنادق مختارة ومخيمات عالية الجودة.',
+  },
+  'why-2': {
+    fr: 'Une ambiance conviviale et des guides passionnés pour découvrir le Maroc.',
+    ar: 'أجواء ودية ومرشدون شغوفون لاكتشاف المغرب.',
+  },
+  'why-3': {
+    fr: 'Des prix clairs, sans mauvaise surprise ni frais cachés.',
+    ar: 'أسعار واضحة دون أي مفاجآت أو رسوم خفية.',
+  },
+  'why-4': {
+    fr: 'Une équipe réactive pour vous accompagner avant et pendant votre voyage.',
+    ar: 'فريق متجاوب لمرافقتكم قبل وأثناء رحلتكم.',
+  },
+};
+
 function getInitials(name: string): string {
   return name
     .split(' ')
@@ -140,10 +163,34 @@ export const HomePage: React.FC = () => {
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [activeGalleryTileId, setActiveGalleryTileId] = useState<string | null>(null);
   const [mobileHeroImgFailed, setMobileHeroImgFailed] = useState(false);
+  const [selectedTeamMember, setSelectedTeamMember] = useState<TeamMember | null>(null);
+  const [teamModalVisible, setTeamModalVisible] = useState(false);
+  const reviewTouchStartXRef = useRef<number | null>(null);
 
   const settings = data?.settings;
   const homepage = data?.homepage;
   const mobileHeroBg = resolveMobileHeroBackground(homepage?.hero, lang);
+
+  useEffect(() => {
+    if (!selectedTeamMember) {
+      setTeamModalVisible(false);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => setTeamModalVisible(true));
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedTeamMember(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [selectedTeamMember]);
 
   useEffect(() => {
     setMobileHeroImgFailed(false);
@@ -875,21 +922,28 @@ export const HomePage: React.FC = () => {
 
       case 'private_banner':
         return (
-          <section key="private_banner" className="py-14 sm:py-16 bg-white">
+          <section key="private_banner" className="py-8 sm:py-14 bg-white">
             <div className="max-w-7xl mx-auto px-4 sm:px-6">
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-7 sm:p-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-                <div className="max-w-2xl">
-                  <p className="text-xs font-semibold text-[#2D73A5] mb-2">
-                    {lang === 'ar'
-                      ? homepage.privateBanner.eyebrowAr
-                      : homepage.privateBanner.eyebrowFr}
-                  </p>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight text-balance">
+              <div className="rounded-2xl border border-slate-200/80 bg-[#F7F9FB] px-5 py-6 sm:px-8 sm:py-8 lg:p-10 flex flex-col items-center text-center lg:flex-row lg:items-center lg:justify-between lg:text-start gap-5 lg:gap-8">
+                <div className="w-full lg:max-w-2xl flex flex-col items-center lg:items-start">
+                  <div className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white border border-slate-200/90 px-3.5 py-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)] mb-3">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                    <span
+                      className={`text-[10.5px] sm:text-[11px] font-bold text-slate-700 leading-none ${
+                        !isRtl ? 'uppercase tracking-[0.06em]' : ''
+                      }`}
+                    >
+                      {lang === 'ar'
+                        ? homepage.privateBanner.eyebrowAr
+                        : homepage.privateBanner.eyebrowFr}
+                    </span>
+                  </div>
+                  <h2 className="text-[19px] sm:text-2xl lg:text-3xl font-extrabold text-slate-900 tracking-tight leading-[1.25] text-balance">
                     {lang === 'ar'
                       ? homepage.privateBanner.titleAr
                       : homepage.privateBanner.titleFr}
                   </h2>
-                  <p className="mt-2.5 text-sm sm:text-base text-slate-600 leading-relaxed">
+                  <p className="mt-2 sm:mt-2.5 text-[12.5px] sm:text-[15px] text-slate-600 leading-[1.5] sm:leading-relaxed max-w-xl lg:max-w-2xl">
                     {lang === 'ar'
                       ? homepage.privateBanner.descriptionAr
                       : homepage.privateBanner.descriptionFr}
@@ -898,9 +952,9 @@ export const HomePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={openPrivateQuoteModal}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#119C63] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[#0D8252] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F9D68] px-5 py-3 sm:px-6 sm:py-3.5 text-[13px] sm:text-sm font-semibold text-white hover:bg-[#0D8252] shadow-[0_4px_12px_-3px_rgba(15,157,104,0.35)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <MessageCircle className="w-4 h-4 fill-white text-white shrink-0" aria-hidden="true" />
                   <span>
                     {lang === 'ar' ? homepage.privateBanner.ctaAr : homepage.privateBanner.ctaFr}
                   </span>
@@ -915,48 +969,58 @@ export const HomePage: React.FC = () => {
           <section
             key="why_choose_us"
             id="pourquoi-nous"
-            className="py-14 sm:py-16 bg-white border-t border-slate-100"
+            className="py-8 sm:py-14 bg-white border-t border-slate-100"
           >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6">
-              <div className="text-center max-w-2xl mx-auto mb-12">
-                <p className="text-sm font-semibold text-[#2D73A5] mb-2">
+            <div className="max-w-7xl mx-auto px-3 sm:px-6">
+              <div className="text-center max-w-2xl mx-auto mb-5 sm:mb-9 px-1 sm:px-0">
+                <p
+                  className={`text-[10.5px] sm:text-xs font-bold text-[#2D73A5] mb-1.5 ${
+                    !isRtl ? 'uppercase tracking-[0.07em]' : ''
+                  }`}
+                >
                   {lang === 'ar'
                     ? homepage.whyChooseUs.eyebrowAr
                     : homepage.whyChooseUs.eyebrowFr}
                 </p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight text-balance">
+                <h2 className="text-[20px] sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight leading-[1.2] text-balance">
                   {lang === 'ar' ? homepage.whyChooseUs.titleAr : homepage.whyChooseUs.titleFr}
                 </h2>
-                <p className="mt-3 text-slate-600 leading-relaxed">
+                <p className="mt-2 sm:mt-2.5 text-[12.5px] sm:text-base text-slate-600 leading-[1.45] sm:leading-relaxed">
                   {lang === 'ar'
                     ? homepage.whyChooseUs.subtitleAr
                     : homepage.whyChooseUs.subtitleFr}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 items-stretch">
                 {homepage.whyChooseUs.items.map((item, idx) => {
                   const Icon = ICON_MAP[item.icon] || Compass;
                   const accent = getFeatureAccent(item.icon, idx);
+                  const fullDescription = lang === 'ar' ? item.descriptionAr : item.descriptionFr;
+                  const compactOverride = COMPACT_MOBILE_WHY_DESCRIPTIONS[item.id];
+                  const mobileDescription = compactOverride
+                    ? lang === 'ar'
+                      ? compactOverride.ar
+                      : compactOverride.fr
+                    : fullDescription;
                   return (
                     <div
                       key={item.id}
-                      className={`group relative rounded-2xl border border-slate-200/80 bg-white p-6 transition-colors ${accent.cardHover}`}
+                      className={`group rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white p-3 sm:p-5 flex flex-col shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors ${accent.cardHover}`}
                     >
-                      <span
-                        aria-hidden="true"
-                        className={`absolute top-6 end-6 w-2 h-2 rounded-full ${accent.dot}`}
-                      />
                       <div
-                        className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 transition-transform group-hover:scale-105 ${accent.iconBox}`}
+                        className={`w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl flex items-center justify-center mb-2 sm:mb-3 shrink-0 transition-transform group-hover:scale-105 ${accent.iconBox}`}
                       >
-                        <Icon className="w-5 h-5" aria-hidden="true" />
+                        <Icon className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
                       </div>
-                      <h3 className="text-base font-bold text-slate-900 mb-2">
+                      <h3 className="text-[12.5px] sm:text-[15px] font-bold text-slate-900 leading-[1.25] mb-1 sm:mb-1.5 break-words">
                         {lang === 'ar' ? item.titleAr : item.titleFr}
                       </h3>
-                      <p className="text-sm text-slate-600 leading-relaxed">
-                        {lang === 'ar' ? item.descriptionAr : item.descriptionFr}
+                      <p className="sm:hidden text-[11px] text-slate-600 leading-[1.38]">
+                        {mobileDescription}
+                      </p>
+                      <p className="hidden sm:block text-[13.5px] text-slate-600 leading-relaxed">
+                        {fullDescription}
                       </p>
                     </div>
                   );
@@ -971,38 +1035,48 @@ export const HomePage: React.FC = () => {
           <section
             key="team"
             id="equipe"
-            className="pt-14 pb-14 sm:pt-[78px] sm:pb-14 bg-white border-t border-slate-100"
+            className="py-10 sm:py-16 bg-white border-t border-slate-100"
           >
-            <div className="max-w-[1020px] mx-auto px-4 sm:px-6">
-              <div className="text-center max-w-xl mx-auto mb-14">
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3378A9] mb-2.5">
+            <div className="max-w-[740px] mx-auto px-4 sm:px-6">
+              <div className="text-center max-w-xl mx-auto mb-6 sm:mb-10">
+                <p
+                  className={`text-[11px] font-bold text-[#2D73A5] mb-2 ${
+                    !isRtl ? 'uppercase tracking-[0.12em]' : ''
+                  }`}
+                >
                   {t.team.eyebrow}
                 </p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+                <h2 className="text-[24px] sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight leading-tight">
                   {t.team.title}
                 </h2>
-                <p className="mt-3 text-sm text-slate-500 leading-[21px]">
+                <p className="mt-2.5 text-[13px] sm:text-sm text-slate-500 leading-[1.5]">
                   {t.team.subtitle}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 lg:gap-[26px] items-stretch">
+              <div className="space-y-3 sm:space-y-3.5">
                 {data.team.map((member) => {
                   const instagramHref = getValidInstagramUrl(member.instagramUrl);
-                  const cardClassName =
-                    'group relative bg-white rounded-[14px] border border-[#E5EBF2] px-6 lg:px-[28px] pt-[22px] pb-7 flex flex-col items-center text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[#C8DAEC] transition-colors';
+                  const memberRole = lang === 'ar' ? member.roleAr : member.roleFr;
+                  const memberBio = lang === 'ar' ? member.bioAr : member.bioFr;
 
-                  const cardInner = (
-                    <>
-                      {instagramHref && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute top-3.5 right-3.5 inline-flex items-center justify-center w-6 h-6 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] text-[#E95999] group-hover:border-pink-200 group-hover:bg-pink-50/70 transition-colors"
-                        >
-                          <Instagram className="w-3 h-3" aria-hidden="true" />
-                        </span>
-                      )}
-                      <div className="w-[110px] h-[110px] rounded-full overflow-hidden border-[3px] border-[#F1F5F9] bg-[#F8FAFC] text-[#2D73A5] flex items-center justify-center font-bold text-lg mb-4 shrink-0">
+                  return (
+                    <div
+                      key={member.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedTeamMember(member)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedTeamMember(member);
+                        }
+                      }}
+                      aria-label={`${member.fullName} — ${memberRole}`}
+                      className="group relative bg-white rounded-2xl border border-[#E2ECF4] hover:border-[#2D73A5]/45 px-3.5 py-3.5 sm:px-5 sm:py-4 flex items-center gap-3.5 sm:gap-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:shadow-[0_6px_16px_-6px_rgba(45,115,165,0.14)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2"
+                    >
+                      {/* Circular Profile Photo */}
+                      <div className="w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden border-2 border-[#EEF4F9] bg-[#F8FAFC] text-[#2D73A5] flex items-center justify-center font-bold text-base shrink-0">
                         {member.photoUrl ? (
                           <SmartImage
                             src={member.photoUrl}
@@ -1013,33 +1087,46 @@ export const HomePage: React.FC = () => {
                           <span>{getInitials(member.fullName)}</span>
                         )}
                       </div>
-                      <h3 className="text-base font-bold text-slate-900 leading-[1.45]">
-                        {member.fullName}
-                      </h3>
-                      <p className="text-xs font-semibold text-[#3D6CA6] mt-1.5 leading-4">
-                        {lang === 'ar' ? member.roleAr : member.roleFr}
-                      </p>
-                      <p className="mt-3.5 text-xs text-slate-600 leading-[18px]">
-                        {lang === 'ar' ? member.bioAr : member.bioFr}
-                      </p>
-                    </>
-                  );
 
-                  return instagramHref ? (
-                    <a
-                      key={member.id}
-                      href={instagramHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`${member.fullName} — Instagram`}
-                      className={`${cardClassName} cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2`}
-                    >
-                      {cardInner}
-                    </a>
-                  ) : (
-                    <article key={member.id} className={cardClassName}>
-                      {cardInner}
-                    </article>
+                      {/* Center Name, Role & 2-Line Bio Preview */}
+                      <div className="flex-1 min-w-0 text-start">
+                        <h3 className="text-[15px] sm:text-base font-bold text-slate-900 leading-snug truncate">
+                          {member.fullName}
+                        </h3>
+                        <p className="text-[12px] sm:text-[13px] font-semibold text-[#2D73A5] leading-snug mt-0.5 truncate">
+                          {memberRole}
+                        </p>
+                        <p className="mt-1.5 text-[11.5px] sm:text-[12.5px] text-slate-600 leading-[1.45] line-clamp-2">
+                          {memberBio}
+                        </p>
+                      </div>
+
+                      {/* Right Actions: Instagram Link + Chevron */}
+                      <div className="flex flex-col items-center justify-between self-stretch shrink-0 ps-0.5">
+                        {instagramHref ? (
+                          <a
+                            href={instagramHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`${member.fullName} — Instagram`}
+                            className="w-7 h-7 rounded-full border border-[#F3D9E7] bg-[#FDF7FA] text-[#E64980] hover:bg-pink-50 hover:border-pink-300 flex items-center justify-center transition-colors"
+                          >
+                            <Instagram className="w-3.5 h-3.5" aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span className="h-7" aria-hidden="true" />
+                        )}
+                        <span className="flex-1 flex items-center justify-center pt-1">
+                          <ChevronRight
+                            className={`w-4 h-4 text-slate-400 group-hover:text-[#2D73A5] transition-colors ${
+                              isRtl ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
@@ -1049,7 +1136,10 @@ export const HomePage: React.FC = () => {
 
       case 'pillars':
         return (
-          <section key="pillars" className="py-12 sm:py-14 bg-white border-t border-slate-100">
+          <section
+            key="pillars"
+            className="hidden md:block py-12 sm:py-14 bg-white border-t border-slate-100"
+          >
             <div className="max-w-5xl mx-auto px-4 sm:px-6">
               <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 text-center mb-8">
                 {lang === 'ar' ? homepage.pillars.titleAr : homepage.pillars.titleFr}
@@ -1091,114 +1181,221 @@ export const HomePage: React.FC = () => {
         if (reviews.length === 0) return null;
         const avgRating =
           reviews.reduce((acc, r) => acc + r.rating, 0) / Math.max(1, reviews.length);
+        const activeIdx = ((reviewSlideIdx % reviews.length) + reviews.length) % reviews.length;
+        const activeReview = reviews[activeIdx];
+        const isReviewArabic = /[\u0600-\u06FF]/.test(activeReview.reviewText);
+
+        const goPrevReview = () =>
+          setReviewSlideIdx((i) => (i - 1 + reviews.length) % reviews.length);
+        const goNextReview = () =>
+          setReviewSlideIdx((i) => (i + 1) % reviews.length);
+
+        const handleReviewTouchStart = (e: React.TouchEvent) => {
+          reviewTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+        };
+
+        const handleReviewTouchEnd = (e: React.TouchEvent) => {
+          if (reviewTouchStartXRef.current === null || reviews.length <= 1) return;
+          const endX = e.changedTouches[0]?.clientX ?? reviewTouchStartXRef.current;
+          const delta = endX - reviewTouchStartXRef.current;
+          reviewTouchStartXRef.current = null;
+          if (Math.abs(delta) < 40) return;
+          if (delta < 0) {
+            isRtl ? goPrevReview() : goNextReview();
+          } else {
+            isRtl ? goNextReview() : goPrevReview();
+          }
+        };
 
         return (
           <section
             key="testimonials"
-            className="py-14 sm:py-16 bg-slate-50/70 border-t border-slate-200/70"
+            className="py-10 sm:py-16 bg-[#F7FAFC] border-t border-slate-200/70"
           >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
-                <div>
-                  <p className="text-sm font-semibold text-[#2D73A5] mb-2">
+            <div className="max-w-[740px] mx-auto px-4 sm:px-6">
+              {/* Centered Section Heading */}
+              <div className="text-center max-w-xl mx-auto mb-5 sm:mb-7">
+                <div className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#EFF6FB] border border-[#CFE3F1] px-3 py-1 mb-2.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-[#2D73A5] shrink-0" aria-hidden="true" />
+                  <span
+                    className={`text-[11px] font-bold text-[#2D73A5] leading-none ${
+                      !isRtl ? 'uppercase tracking-[0.06em]' : ''
+                    }`}
+                  >
                     {t.testimonials.eyebrow}
-                  </p>
-                  <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                    {t.testimonials.title}
-                  </h2>
-                  <p className="mt-2 text-slate-600">{t.testimonials.subtitle}</p>
+                  </span>
                 </div>
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+                <h2 className="text-[24px] sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight leading-tight">
+                  {t.testimonials.title}
+                </h2>
+                <p className="mt-2 text-[13px] sm:text-sm text-slate-500 leading-relaxed">
+                  {t.testimonials.subtitle}
+                </p>
+              </div>
+
+              {/* Overall Rating Summary & Horizontal Prev/Next Controls */}
+              <div className="flex items-center justify-center gap-2 sm:gap-3 mb-5 sm:mb-6">
+                <div className="flex-1 sm:flex-none min-w-0 rounded-2xl border border-slate-200/85 bg-white px-3.5 py-2.5 sm:px-4 sm:py-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex items-center justify-center sm:justify-start gap-2.5 sm:gap-3">
+                  <div className="flex items-center gap-0.5 text-amber-400 shrink-0">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star key={s} className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" aria-hidden="true" />
+                    ))}
+                  </div>
+                  <div className="text-start min-w-0">
+                    <p className="text-[13px] sm:text-sm font-extrabold text-slate-900 leading-tight tabular-nums">
+                      {avgRating.toFixed(1)} / 5
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-slate-500 leading-tight truncate">
+                      {t.testimonials.verifiedLabel}
+                    </p>
+                  </div>
+                </div>
+
+                {reviews.length > 1 && (
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={lang === 'ar' ? 'التقييم السابق' : 'Avis précédent'}
+                      onClick={goPrevReview}
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 hover:border-[#2D73A5]/40 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft
+                        className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={lang === 'ar' ? 'التقييم التالي' : 'Avis suivant'}
+                      onClick={goNextReview}
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 hover:border-[#2D73A5]/40 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronRight
+                        className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Single-Review Carousel Card */}
+              <div
+                onTouchStart={handleReviewTouchStart}
+                onTouchEnd={handleReviewTouchEnd}
+                className="select-none"
+              >
+                <article
+                  key={activeReview.id}
+                  className="bg-white rounded-2xl border border-slate-200/85 p-5 sm:p-7 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] transition-opacity duration-200"
+                >
+                  {/* Top Row: Stars on Start, Date + Subtle Quote Icon on End */}
+                  <div className="flex items-center justify-between gap-3 mb-4">
                     <div className="flex items-center gap-0.5 text-amber-400">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star key={s} className="w-4 h-4 fill-current" aria-hidden="true" />
+                      {Array.from({ length: activeReview.rating }).map((__, sIdx) => (
+                        <Star key={sIdx} className="w-4 h-4 fill-current" aria-hidden="true" />
                       ))}
                     </div>
-                    <div className="text-xs">
-                      <p className="font-bold text-slate-900 tabular-nums">
-                        {avgRating.toFixed(1)} / 5
-                      </p>
-                      <p className="text-slate-500">{t.testimonials.verifiedLabel}</p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-slate-400 tabular-nums">
+                        {activeReview.reviewDate}
+                      </span>
+                      <Quote className="w-5 h-5 text-slate-200 shrink-0" aria-hidden="true" />
                     </div>
                   </div>
-                  {reviews.length > 3 && (
-                    <div className="hidden sm:flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label="Avis précédents"
-                        onClick={() =>
-                          setReviewSlideIdx((i) => (i - 1 + reviews.length) % reviews.length)
-                        }
-                        className="w-10 h-10 rounded-xl border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 cursor-pointer"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Avis suivants"
-                        onClick={() => setReviewSlideIdx((i) => (i + 1) % reviews.length)}
-                        className="w-10 h-10 rounded-xl border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 cursor-pointer"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
+
+                  {/* Full Review Content (Preserves Original Language Direction) */}
+                  <p
+                    dir={isReviewArabic ? 'rtl' : 'ltr'}
+                    className={`text-[14px] sm:text-[15.5px] text-slate-700 leading-[1.7] whitespace-pre-line ${
+                      isReviewArabic ? 'text-right' : 'text-left'
+                    }`}
+                  >
+                    « {activeReview.reviewText} »
+                  </p>
+
+                  {/* Divider */}
+                  <div className="my-4 sm:my-5 border-t border-slate-100" aria-hidden="true" />
+
+                  {/* Reviewer Information */}
+                  <div className="flex items-center gap-3">
+                    {activeReview.avatarUrl?.trim() ? (
+                      <div className="w-11 h-11 rounded-full overflow-hidden border border-slate-200/80 bg-slate-100 shrink-0">
+                        <SmartImage
+                          src={activeReview.avatarUrl}
+                          alt={activeReview.customerName}
+                          className="w-full h-full object-cover object-center"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-11 h-11 rounded-full bg-[#2D73A5]/12 text-[#2D73A5] font-bold text-sm flex items-center justify-center shrink-0">
+                        {getInitials(activeReview.customerName)}
+                      </div>
+                    )}
+                    <div className="min-w-0 text-start">
+                      <p className="text-sm sm:text-[15px] font-bold text-slate-900 flex items-center gap-1.5">
+                        <span className="truncate">{activeReview.customerName}</span>
+                        {activeReview.isVerified && (
+                          <CheckCircle2
+                            className="w-4 h-4 text-[#2D73A5] shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                        <span>{activeReview.city}</span>
+                        {activeReview.tripReference && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#2D73A5] font-medium">
+                              {activeReview.tripReference}
+                            </span>
+                          </>
+                        )}
+                      </p>
                     </div>
-                  )}
+                  </div>
+                </article>
+              </div>
+
+              {/* Pagination Indicators */}
+              {reviews.length > 1 && (
+                <div
+                  className="mt-4 sm:mt-5 flex items-center justify-center gap-1.5"
+                  role="tablist"
+                  aria-label={lang === 'ar' ? 'التنقل بين التقييمات' : 'Navigation des avis'}
+                >
+                  {reviews.map((rev, idx) => {
+                    const isActive = idx === activeIdx;
+                    return (
+                      <button
+                        key={rev.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        aria-label={
+                          lang === 'ar'
+                            ? `عرض التقييم ${idx + 1} من ${reviews.length}`
+                            : `Afficher l’avis ${idx + 1} sur ${reviews.length}`
+                        }
+                        onClick={() => setReviewSlideIdx(idx)}
+                        className="p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] rounded-full"
+                      >
+                        <span
+                          className={`block h-2 rounded-full transition-all duration-200 ${
+                            isActive
+                              ? 'w-6 bg-[#2D73A5]'
+                              : 'w-2 bg-slate-300 hover:bg-slate-400'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
+              )}
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {Array.from({ length: Math.min(3, reviews.length) }).map((_, idx) => {
-                  const review = reviews[(reviewSlideIdx + idx) % reviews.length];
-                  return (
-                    <article
-                      key={`${review.id}-${idx}`}
-                      className="bg-white rounded-2xl border border-slate-200/90 p-6 flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-3 mb-4">
-                          <div className="flex items-center gap-0.5 text-amber-400">
-                            {Array.from({ length: review.rating }).map((__, sIdx) => (
-                              <Star
-                                key={sIdx}
-                                className="w-4 h-4 fill-current"
-                                aria-hidden="true"
-                              />
-                            ))}
-                          </div>
-                          <span className="text-xs text-slate-400 tabular-nums">
-                            {review.reviewDate}
-                          </span>
-                        </div>
-                        <p className="text-sm text-slate-700 leading-relaxed">
-                          « {review.reviewText} »
-                        </p>
-                      </div>
-                      <div className="mt-6 pt-4 border-t border-slate-100 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-[#2D73A5]/15 text-[#2D73A5] font-bold text-xs flex items-center justify-center shrink-0">
-                          {getInitials(review.customerName)}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                            <span className="truncate">{review.customerName}</span>
-                            {review.isVerified && (
-                              <CheckCircle2
-                                className="w-3.5 h-3.5 text-[#2D73A5] shrink-0"
-                                aria-hidden="true"
-                              />
-                            )}
-                          </p>
-                          <p className="text-xs text-slate-500 truncate">
-                            {review.city} · {review.tripReference}
-                          </p>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-
-              <div className="mt-8 text-center">
+              {/* Centered Leave Review Button */}
+              <div className="mt-4 sm:mt-5 text-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -1206,8 +1403,9 @@ export const HomePage: React.FC = () => {
                     setRevErr(null);
                     setShowReviewModal(true);
                   }}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200/90 bg-white px-5 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors cursor-pointer"
                 >
+                  <Pencil className="w-3.5 h-3.5 text-[#2D73A5] shrink-0" aria-hidden="true" />
                   <span>{t.testimonials.leaveReview}</span>
                 </button>
               </div>
@@ -1220,35 +1418,46 @@ export const HomePage: React.FC = () => {
         if (data.gallery.length === 0) return null;
         const instagramProfileUrl = getValidInstagramUrl(settings?.instagramUrl);
         return (
-          <section key="instagram_gallery" className="py-16 sm:py-[72px] bg-white border-t border-slate-100">
+          <section
+            key="instagram_gallery"
+            className="py-10 sm:py-[72px] bg-white border-t border-slate-100 overflow-x-clip"
+          >
             <div className="max-w-[1220px] mx-auto px-4 sm:px-6">
-              <div className="text-center max-w-2xl mx-auto mb-9">
-                <div className="mb-2.5 flex justify-center">
+              <div className="text-center max-w-2xl mx-auto mb-5 sm:mb-9">
+                <div className="mb-2 sm:mb-2.5 flex justify-center">
                   {instagramProfileUrl ? (
                     <a
                       href={instagramProfileUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-[#2D73A5] hover:opacity-85 transition-opacity"
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-bold text-[#2D73A5] hover:opacity-85 transition-opacity ${
+                        !isRtl ? 'uppercase tracking-[0.06em]' : ''
+                      }`}
                     >
                       <Instagram className="w-3.5 h-3.5 text-[#E95999] shrink-0" aria-hidden="true" />
                       <span>{t.gallery.eyebrow}</span>
                       <ExternalLink className="w-3 h-3 text-[#2D73A5]/65 shrink-0" aria-hidden="true" />
                     </a>
                   ) : (
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-[#2D73A5]">
+                    <p
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-bold text-[#2D73A5] ${
+                        !isRtl ? 'uppercase tracking-[0.06em]' : ''
+                      }`}
+                    >
                       <Instagram className="w-3.5 h-3.5 text-[#E95999] shrink-0" aria-hidden="true" />
                       <span>{t.gallery.eyebrow}</span>
                     </p>
                   )}
                 </div>
-                <h2 className="text-3xl sm:text-[34px] font-extrabold text-slate-900 tracking-tight leading-tight">
+                <h2 className="text-[24px] sm:text-[34px] font-extrabold text-slate-900 tracking-tight leading-tight">
                   {t.gallery.title}
                 </h2>
-                <p className="mt-2.5 text-sm text-slate-500">{t.gallery.subtitle}</p>
+                <p className="mt-2 sm:mt-2.5 text-[13px] sm:text-sm text-slate-500 leading-relaxed">
+                  {t.gallery.subtitle}
+                </p>
               </div>
 
-              <div className="flex overflow-x-auto overscroll-x-contain snap-x snap-mandatory gap-2.5 pb-2 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 lg:pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex flex-nowrap overflow-x-auto overscroll-x-contain snap-x snap-mandatory gap-2.5 pb-1 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 lg:pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {data.gallery.map((item) => {
                   const tileHref = getValidInstagramUrl(item.instagramLink) || instagramProfileUrl;
                   const caption = lang === 'ar' ? item.captionAr : item.captionFr;
@@ -1266,12 +1475,12 @@ export const HomePage: React.FC = () => {
                       <SmartImage
                         src={item.thumbnailUrl || item.imageUrl}
                         alt={caption}
-                        sizes="(max-width: 639px) 196px, (max-width: 1023px) 208px, 188px"
+                        sizes="(max-width: 639px) 48vw, (max-width: 1023px) 208px, 188px"
                         className="w-full h-full object-cover object-center transition-transform duration-300 motion-reduce:transition-none group-hover:scale-[1.03]"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-[6px] right-[6px] z-10 w-6 h-6 rounded-full bg-slate-900/60 backdrop-blur-[1px] text-white flex items-center justify-center"
+                        className="pointer-events-none absolute top-[6px] end-[6px] z-10 w-6 h-6 rounded-full bg-slate-900/60 backdrop-blur-[1px] text-white flex items-center justify-center"
                       >
                         <Instagram className="w-3 h-3" />
                       </span>
@@ -1320,7 +1529,7 @@ export const HomePage: React.FC = () => {
                   );
 
                   const tileClasses =
-                    'group relative shrink-0 w-[196px] sm:w-[208px] lg:w-[max(182px,calc((100%-50px)/6))] aspect-square snap-start first:ms-auto last:me-auto rounded-[10px] overflow-hidden bg-slate-100 block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2';
+                    'group relative shrink-0 w-[calc((100%-10px)/2.1)] sm:w-[208px] lg:w-[max(182px,calc((100%-50px)/6))] aspect-square snap-start sm:first:ms-auto sm:last:me-auto rounded-[10px] overflow-hidden bg-slate-100 block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2';
 
                   const interactionHandlers = {
                     'data-gallery-tile': item.id,
@@ -1369,12 +1578,12 @@ export const HomePage: React.FC = () => {
               </div>
 
               {instagramProfileUrl && (
-                <div className="mt-9 sm:mt-10 text-center">
+                <div className="mt-6 sm:mt-10 text-center">
                   <a
                     href={instagramProfileUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-[#9810FA] via-[#E60076] to-[#FC8F00] px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-pink-500/25 hover:brightness-105 active:scale-[0.99] transition-all"
+                    className="inline-flex items-center justify-center gap-2 sm:gap-2.5 rounded-full bg-gradient-to-r from-[#9810FA] via-[#E60076] to-[#FC8F00] px-5 py-3 sm:px-7 sm:py-3.5 text-[13px] sm:text-sm font-semibold text-white whitespace-nowrap shadow-lg shadow-pink-500/25 hover:brightness-105 active:scale-[0.99] transition-all max-w-full"
                   >
                     <Instagram className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{t.gallery.followCta}</span>
@@ -1476,6 +1685,113 @@ export const HomePage: React.FC = () => {
   return (
     <div className="lg:[&>#sejours]:bg-[#F8FAFC] lg:[&>#sejours]:border-t-0">
       {homepage.sectionOrder.map((sectionKey) => renderSection(sectionKey))}
+
+      {/* Team Member Details Modal */}
+      {selectedTeamMember && (() => {
+        const memberInstagram = getValidInstagramUrl(selectedTeamMember.instagramUrl);
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="team-member-modal-name"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setSelectedTeamMember(null);
+              }
+            }}
+            className={`fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/55 backdrop-blur-md transition-opacity duration-200 ${
+              teamModalVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <div
+              className={`relative w-full max-w-[360px] sm:max-w-[400px] max-h-[90dvh] overflow-y-auto rounded-[24px] bg-white shadow-2xl border border-slate-200/75 text-center transition-all duration-200 ${
+                teamModalVisible ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-1.5'
+              }`}
+            >
+              {/* Light-Blue Decorative Header with Subtle Curved Dotted Line */}
+              <div className="relative h-[78px] sm:h-[86px] bg-gradient-to-b from-[#E7F4FA] to-[#F2F9FC] overflow-hidden">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 400 86"
+                  fill="none"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                  preserveAspectRatio="none"
+                >
+                  <path
+                    d="M-10 38 C 95 14, 185 68, 285 44 C 335 32, 375 44, 412 58"
+                    stroke="#B9DCEB"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 4"
+                  />
+                  <ellipse
+                    cx="296"
+                    cy="50"
+                    rx="20"
+                    ry="11"
+                    stroke="#CBE5F0"
+                    strokeWidth="1.25"
+                    strokeDasharray="3 3"
+                  />
+                </svg>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTeamMember(null)}
+                  aria-label={t.nav.close}
+                  className="absolute top-3 end-3 w-8 h-8 rounded-full bg-white/95 border border-slate-200/80 text-slate-500 hover:text-slate-900 hover:bg-white shadow-xs flex items-center justify-center transition-colors cursor-pointer z-10"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Overlapping Circular Profile Photograph */}
+              <div className="-mt-12 sm:-mt-13 relative z-10 flex justify-center">
+                <div className="w-24 h-24 sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden border-[4px] border-white bg-[#F8FAFC] text-[#2D73A5] shadow-[0_4px_14px_rgba(15,23,42,0.12)] flex items-center justify-center font-bold text-xl">
+                  {selectedTeamMember.photoUrl ? (
+                    <SmartImage
+                      src={selectedTeamMember.photoUrl}
+                      alt={selectedTeamMember.fullName}
+                      className="w-full h-full object-cover object-center"
+                    />
+                  ) : (
+                    <span>{getInitials(selectedTeamMember.fullName)}</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Member Details & Full Biography */}
+              <div className="px-6 pt-3 pb-7 sm:px-7 sm:pb-8">
+                <h3
+                  id="team-member-modal-name"
+                  className="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug"
+                >
+                  {selectedTeamMember.fullName}
+                </h3>
+                <p className="text-xs sm:text-[13px] font-semibold text-[#2D73A5] mt-1">
+                  {lang === 'ar' ? selectedTeamMember.roleAr : selectedTeamMember.roleFr}
+                </p>
+
+                {memberInstagram && (
+                  <a
+                    href={memberInstagram}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3.5 inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 px-4 py-1.5 text-xs font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors"
+                  >
+                    <Instagram className="w-3.5 h-3.5 text-[#E64980]" aria-hidden="true" />
+                    <span>Instagram</span>
+                  </a>
+                )}
+
+                <div className="w-12 h-px bg-slate-200 mx-auto my-4" aria-hidden="true" />
+
+                <p className="text-[13px] sm:text-sm text-slate-600 leading-[1.65] whitespace-pre-line">
+                  {lang === 'ar' ? selectedTeamMember.bioAr : selectedTeamMember.bioFr}
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Customer Review Submission Modal */}
       {showReviewModal && (

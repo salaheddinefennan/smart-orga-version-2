@@ -18,6 +18,7 @@ import {
   createDefaultImageOptimization,
   createDefaultRegions,
   createDefaultTravelSections,
+  createDefaultWhyChooseUsItems,
   createInitialSeedData,
   type PersistentDatabase,
 } from './seedData.ts';
@@ -329,6 +330,19 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
         delete (db.homepage.hero as Record<string, unknown>)[key];
         mutated = true;
       }
+    }
+  }
+  if (db.homepage?.whyChooseUs) {
+    const whyItems = db.homepage.whyChooseUs.items;
+    const isLegacySixSeed =
+      Array.isArray(whyItems) &&
+      whyItems.length === 6 &&
+      whyItems[0]?.id === 'why-1' &&
+      whyItems[0]?.titleFr === 'Transport Touristique Confort' &&
+      whyItems[5]?.id === 'why-6';
+    if (!Array.isArray(whyItems) || whyItems.length === 0 || isLegacySixSeed) {
+      db.homepage.whyChooseUs.items = createDefaultWhyChooseUsItems();
+      mutated = true;
     }
   }
   return mutated;

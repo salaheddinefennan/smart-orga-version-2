@@ -1,8 +1,4 @@
-import {
-  hasAccommodationContent,
-  hasRichContent,
-  hasTransportContent,
-} from './tripContent';
+import { hasRichContent } from './tripContent';
 import type { Trip, TripPricingOption } from '../types/smartorga';
 
 export type TripSectionId =
@@ -14,8 +10,6 @@ export type TripSectionId =
   | 'program'
   | 'media'
   | 'pricing'
-  | 'accommodation'
-  | 'transport'
   | 'services'
   | 'logistics_seo';
 
@@ -409,25 +403,7 @@ export function analyzeTripCompletion(draft: TripDraftLike): TripCompletionAnaly
     }
   }
 
-  // 9. Accommodation (Optional)
-  const hasAcc = hasAccommodationContent({
-    ...draft,
-    id: 'draft',
-    viewCount: 0,
-    createdAt: '',
-    updatedAt: '',
-  } as Trip);
-
-  // 10. Transport (Optional)
-  const hasTr = hasTransportContent({
-    ...draft,
-    id: 'draft',
-    viewCount: 0,
-    createdAt: '',
-    updatedAt: '',
-  } as Trip);
-
-  // 11. Included & Excluded Services (Optional)
+  // 9. Included & Excluded Services (Optional)
   const incFr = draft.inclusionsFr.filter((s) => s.trim().length > 0);
   const incAr = draft.inclusionsAr.filter((s) => s.trim().length > 0);
   const excFr = draft.exclusionsFr.filter((s) => s.trim().length > 0);
@@ -550,32 +526,6 @@ export function analyzeTripCompletion(draft: TripDraftLike): TripCompletionAnaly
           ? `${draft.pricingOptions.length} باقات`
           : `${draft.startingPrice} ${draft.currency || 'MAD'}`,
       missingItems: pricingMissing,
-    },
-    accommodation: {
-      id: 'accommodation',
-      isRequired: false,
-      status: hasAcc ? 'optional_filled' : 'optional_empty',
-      countBadgeFr: hasAcc ? 'Configuré' : 'Optionnel',
-      countBadgeAr: hasAcc ? 'محدد' : 'اختياري',
-      missingItems: [],
-    },
-    transport: {
-      id: 'transport',
-      isRequired: false,
-      status: hasTr ? 'optional_filled' : 'optional_empty',
-      countBadgeFr:
-        (draft.transport?.types?.length || 0) > 0
-          ? `${draft.transport!.types.length} mode${draft.transport!.types.length > 1 ? 's' : ''}`
-          : hasTr
-            ? 'Configuré'
-            : 'Optionnel',
-      countBadgeAr:
-        (draft.transport?.types?.length || 0) > 0
-          ? `${draft.transport!.types.length} وسائل`
-          : hasTr
-            ? 'محدد'
-            : 'اختياري',
-      missingItems: [],
     },
     services: {
       id: 'services',
