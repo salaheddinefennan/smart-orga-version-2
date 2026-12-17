@@ -24,6 +24,7 @@ import {
   deleteMeetingPointFromSupabase,
   deleteTravelSectionFromSupabase,
   deleteTripFromSupabase,
+  getMissingSupabaseEnvVars,
   incrementTripViewCountInSupabase,
   insertBookingToSupabase,
   insertMediaAssetToSupabase,
@@ -181,17 +182,51 @@ export function createApiApp(): express.Express {
   app.use((req, _res, next) => {
     if (req.url && req.url.includes('__route=')) {
       req.url = normalizeApiRequestUrl(req.url);
+      if (req.query && typeof req.query === 'object' && '__route' in req.query) {
+        delete (req.query as Record<string, unknown>).__route;
+      }
     }
     next();
   });
 
-  // Guard JSON parser if a serverless runtime pre-populated req.body before Express
+  // Guard JSON body parsing against Vercel's lazy req.body getter:
+  // - Never access req.body or invoke express.json() on bodyless GET/HEAD/OPTIONS requests.
+  // - For body-bearing methods, inspect own property descriptor first so lazy getters are
+  //   evaluated inside try/catch (turning malformed JSON into 400 INVALID_JSON instead of 500).
   const jsonBodyParser = express.json({ limit: '8mb' });
   app.use((req, res, next) => {
-    if (req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0) {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
       next();
       return;
     }
+
+    const bodyDesc = Object.getOwnPropertyDescriptor(req, 'body');
+    if (bodyDesc) {
+      if ('value' in bodyDesc) {
+        if (bodyDesc.value && typeof bodyDesc.value === 'object') {
+          next();
+          return;
+        }
+      } else if (typeof bodyDesc.get === 'function') {
+        try {
+          const parsedBody = req.body;
+          if (parsedBody !== undefined) {
+            Object.defineProperty(req, 'body', {
+              value: parsedBody,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            });
+            next();
+            return;
+          }
+        } catch {
+          res.status(400).json({ error: 'Corps JSON invalide.', code: 'INVALID_JSON' });
+          return;
+        }
+      }
+    }
+
     jsonBodyParser(req, res, next);
   });
 
@@ -211,6 +246,7 @@ export function createApiApp(): express.Express {
     asyncRoute(async (_req, res) => {
       const integrations = getIntegrationStatus();
       const serverlessOrProd = isServerlessOrProdRuntime();
+      const missingEnvVars = getMissingSupabaseEnvVars();
       let databaseReachable = false;
       let databaseStatus: 'connected' | 'not_configured' | 'unreachable' | 'local_preview' =
         'not_configured';
@@ -225,24 +261,34 @@ export function createApiApp(): express.Express {
               databaseReachable = false;
               databaseStatus = 'unreachable';
               databaseErrorCode = error.code || 'QUERY_FAILED';
+              console.error('[Health] Supabase connectivity check failed:', {
+                code: error.code,
+                message: error.message,
+              });
             } else {
               databaseReachable = true;
               databaseStatus = 'connected';
             }
           } else {
-            databaseStatus = 'not_configured';
-            databaseErrorCode = 'SUPABASE_CLIENT_UNAVAILABLE';
+            databaseStatus = 'unreachable';
+            databaseErrorCode = 'SUPABASE_INVALID_CONFIG';
+            console.error('[Health] Supabase client could not be initialized (check SUPABASE_URL format).');
           }
-        } catch {
+        } catch (err) {
           databaseReachable = false;
           databaseStatus = 'unreachable';
           databaseErrorCode = 'CONNECTION_FAILED';
+          console.error(
+            '[Health] Supabase connection exception:',
+            err instanceof Error ? err.message : 'Unknown error',
+          );
         }
       } else if (!serverlessOrProd) {
         databaseStatus = 'local_preview';
       } else {
         databaseStatus = 'not_configured';
         databaseErrorCode = 'SUPABASE_NOT_CONFIGURED';
+        console.error('[Health] Missing Supabase server environment variables:', missingEnvVars.join(', '));
       }
 
       const healthy = databaseReachable || databaseStatus === 'local_preview';
@@ -253,6 +299,9 @@ export function createApiApp(): express.Express {
         databaseReachable,
         databaseStatus,
         databaseErrorCode,
+        ...(databaseStatus === 'not_configured' && missingEnvVars.length > 0
+          ? { missingEnvVars }
+          : {}),
         runtime: process.version,
         integrations,
       });

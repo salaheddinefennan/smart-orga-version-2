@@ -86,10 +86,22 @@ export class SupabaseStoreError extends Error {
   }
 }
 
-export function isSupabaseDbConfigured(): boolean {
-  return Boolean(
-    process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+export function getSupabaseServerUrl(): string {
+  return (process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim() || '').replace(
+    /\/+$/,
+    '',
   );
+}
+
+export function getMissingSupabaseEnvVars(): string[] {
+  const missing: string[] = [];
+  if (!getSupabaseServerUrl()) missing.push('SUPABASE_URL');
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+  return missing;
+}
+
+export function isSupabaseDbConfigured(): boolean {
+  return getMissingSupabaseEnvVars().length === 0;
 }
 
 export function isServerlessOrProdRuntime(): boolean {
@@ -101,28 +113,51 @@ let cachedSupabaseUrl = '';
 let cachedSupabaseKeyHash = '';
 
 export function getSupabaseAdminClient(): SupabaseClient | null {
-  const url = process.env.SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const url = getSupabaseServerUrl();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
   if (!url || !key) return null;
+
+  if (!/^https?:\/\/[^/\s]+/i.test(url)) {
+    console.error('[Supabase] Invalid SUPABASE_URL format: expected an http(s):// URL.');
+    return null;
+  }
 
   const keyHash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 12);
   if (!cachedSupabaseAdmin || cachedSupabaseUrl !== url || cachedSupabaseKeyHash !== keyHash) {
-    cachedSupabaseUrl = url;
-    cachedSupabaseKeyHash = keyHash;
-    cachedSupabaseAdmin = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    try {
+      cachedSupabaseAdmin = createClient(url, key, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      cachedSupabaseUrl = url;
+      cachedSupabaseKeyHash = keyHash;
+    } catch (err) {
+      console.error(
+        '[Supabase] Failed to initialize server client:',
+        err instanceof Error ? err.message : 'Unknown error',
+      );
+      return null;
+    }
   }
   return cachedSupabaseAdmin;
 }
 
 function requireSupabaseClient(context: string): SupabaseClient {
+  const missing = getMissingSupabaseEnvVars();
+  if (missing.length > 0) {
+    console.error(`[Supabase:${context}] Missing required environment variables:`, missing.join(', '));
+    throw new SupabaseStoreError(
+      context,
+      `Missing required Supabase server environment variables: ${missing.join(', ')}.`,
+      'SUPABASE_NOT_CONFIGURED',
+      503,
+    );
+  }
   const client = getSupabaseAdminClient();
   if (!client) {
     throw new SupabaseStoreError(
       context,
-      'Supabase server credentials (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) are not configured.',
-      'SUPABASE_NOT_CONFIGURED',
+      'Supabase server URL is invalid or client initialization failed.',
+      'SUPABASE_INVALID_CONFIG',
       503,
     );
   }
@@ -494,7 +529,10 @@ function assembleTrips(params: {
       descriptionFr: String(r.description_fr ?? ''),
       descriptionAr: String(r.description_ar ?? ''),
       price: Number(r.price ?? 0),
-      previousPrice: typeof r.previous_price === 'number' ? r.previous_price : null,
+      previousPrice:
+        r.previous_price != null && Number.isFinite(Number(r.previous_price))
+          ? Number(r.previous_price)
+          : null,
       isDefault: Boolean(r.is_default),
       benefitsFr: Array.isArray(r.benefits_fr) ? (r.benefits_fr as string[]) : [],
       benefitsAr: Array.isArray(r.benefits_ar) ? (r.benefits_ar as string[]) : [],
@@ -627,7 +665,10 @@ function assembleTrips(params: {
       groupSizeLabelAr: String(row.group_size_label_ar ?? 'من 1 إلى 45 شخصاً'),
       maxCapacity: Number(row.max_capacity ?? 45),
       startingPrice: Number(row.starting_price ?? 0),
-      previousPrice: typeof row.previous_price === 'number' ? row.previous_price : null,
+      previousPrice:
+        row.previous_price != null && Number.isFinite(Number(row.previous_price))
+          ? Number(row.previous_price)
+          : null,
       currency: String(row.currency ?? 'MAD'),
       highlightsFr: Array.isArray(row.highlights_fr) ? (row.highlights_fr as string[]) : [],
       highlightsAr: Array.isArray(row.highlights_ar) ? (row.highlights_ar as string[]) : [],
@@ -879,8 +920,19 @@ export async function loadPublicBootstrapFromSupabase(): Promise<PublicSiteBoots
     ),
     notificationEmail: '',
   };
-  const homepage = modules.homepage_config || defaults.homepage;
-  const headerNav = modules.header_nav || defaults.headerNav;
+  const homepage: HomepageConfig =
+    modules.homepage_config &&
+    typeof modules.homepage_config === 'object' &&
+    Array.isArray(modules.homepage_config.sectionOrder) &&
+    modules.homepage_config.hero
+      ? { ...defaults.homepage, ...modules.homepage_config }
+      : defaults.homepage;
+  const headerNav: HeaderNavConfig =
+    modules.header_nav &&
+    typeof modules.header_nav === 'object' &&
+    Array.isArray(modules.header_nav.links)
+      ? { ...defaults.headerNav, ...modules.header_nav }
+      : defaults.headerNav;
   const team = ((teamRes.data || []) as Record<string, unknown>[]).map(mapTeamRow);
   const testimonials = ((testimonialsRes.data || []) as Record<string, unknown>[]).map(mapTestimonialRow);
   const faqs = ((faqsRes.data || []) as Record<string, unknown>[]).map(mapFaqRow);
@@ -1100,8 +1152,19 @@ export async function loadFullDatabaseFromSupabase(): Promise<PersistentDatabase
       modules.settings_extra,
       defaults.settings,
     ),
-    homepage: modules.homepage_config || defaults.homepage,
-    headerNav: modules.header_nav || defaults.headerNav,
+    homepage:
+      modules.homepage_config &&
+      typeof modules.homepage_config === 'object' &&
+      Array.isArray(modules.homepage_config.sectionOrder) &&
+      modules.homepage_config.hero
+        ? { ...defaults.homepage, ...modules.homepage_config }
+        : defaults.homepage,
+    headerNav:
+      modules.header_nav &&
+      typeof modules.header_nav === 'object' &&
+      Array.isArray(modules.header_nav.links)
+        ? { ...defaults.headerNav, ...modules.header_nav }
+        : defaults.headerNav,
     travelSections,
     emailTemplates,
     imageOptimization: modules.image_optimization || defaults.imageOptimization,
