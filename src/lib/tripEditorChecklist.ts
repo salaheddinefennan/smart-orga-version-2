@@ -1,4 +1,4 @@
-import { hasRichContent } from './tripContent';
+import { hasRichContent } from './tripContent.ts';
 import type { Trip, TripPricingOption } from '../types/smartorga';
 
 export type TripSectionId =

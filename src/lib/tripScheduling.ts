@@ -8,7 +8,7 @@ import type {
   TripRegion,
   WeekdayKey,
 } from '../types/smartorga';
-import { slugifyTripTitle } from './tripSlug';
+import { slugifyTripTitle } from './tripSlug.ts';
 
 export const DEFAULT_REGIONS: TripRegion[] = [
   { id: 'reg-north', key: 'north', nameFr: 'Nord du Maroc', nameAr: 'شمال المغرب', isVisible: true, sortOrder: 1 },

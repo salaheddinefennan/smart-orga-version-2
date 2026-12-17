@@ -29,6 +29,7 @@ import {
   insertMediaAssetToSupabase,
   insertPrivateRequestToSupabase,
   insertTestimonialToSupabase,
+  isServerlessOrProdRuntime,
   isSupabaseDbConfigured,
   loadPublicBootstrapFromSupabase,
   recordAnalyticsEventInSupabase,
@@ -153,10 +154,46 @@ function asyncRoute(fn: AsyncHandler) {
   };
 }
 
+function normalizeApiRequestUrl(rawUrl: string | undefined): string {
+  if (!rawUrl) return '/api/health';
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    const routeParam = parsed.searchParams.get('__route');
+    if (routeParam) {
+      parsed.searchParams.delete('__route');
+      const normalizedPath = routeParam.startsWith('/api')
+        ? routeParam
+        : `/api${routeParam.startsWith('/') ? '' : '/'}${routeParam}`;
+      const remainingQuery = parsed.searchParams.toString();
+      return remainingQuery ? `${normalizedPath}?${remainingQuery}` : normalizedPath;
+    }
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '8mb' }));
+
+  // Normalize Vercel rewritten `/api?__route=/api/...` paths while preserving query strings
+  app.use((req, _res, next) => {
+    if (req.url && req.url.includes('__route=')) {
+      req.url = normalizeApiRequestUrl(req.url);
+    }
+    next();
+  });
+
+  // Guard JSON parser if a serverless runtime pre-populated req.body before Express
+  const jsonBodyParser = express.json({ limit: '8mb' });
+  app.use((req, res, next) => {
+    if (req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0) {
+      next();
+      return;
+    }
+    jsonBodyParser(req, res, next);
+  });
 
   // Basic security headers (preserving iframe compatibility for AI Studio preview)
   app.use((_req, res, next) => {
@@ -173,7 +210,10 @@ export function createApiApp(): express.Express {
     '/api/health',
     asyncRoute(async (_req, res) => {
       const integrations = getIntegrationStatus();
-      let databaseReachable = !integrations.supabaseDatabase;
+      const serverlessOrProd = isServerlessOrProdRuntime();
+      let databaseReachable = false;
+      let databaseStatus: 'connected' | 'not_configured' | 'unreachable' | 'local_preview' =
+        'not_configured';
       let databaseErrorCode: string | undefined;
 
       if (integrations.supabaseDatabase) {
@@ -183,23 +223,38 @@ export function createApiApp(): express.Express {
             const { error } = await supa.from('site_settings').select('id').limit(1);
             if (error) {
               databaseReachable = false;
+              databaseStatus = 'unreachable';
               databaseErrorCode = error.code || 'QUERY_FAILED';
             } else {
               databaseReachable = true;
+              databaseStatus = 'connected';
             }
+          } else {
+            databaseStatus = 'not_configured';
+            databaseErrorCode = 'SUPABASE_CLIENT_UNAVAILABLE';
           }
         } catch {
           databaseReachable = false;
+          databaseStatus = 'unreachable';
           databaseErrorCode = 'CONNECTION_FAILED';
         }
+      } else if (!serverlessOrProd) {
+        databaseStatus = 'local_preview';
+      } else {
+        databaseStatus = 'not_configured';
+        databaseErrorCode = 'SUPABASE_NOT_CONFIGURED';
       }
 
+      const healthy = databaseReachable || databaseStatus === 'local_preview';
       res.setHeader('Cache-Control', 'no-store');
-      res.status(databaseReachable ? 200 : 503).json({
-        ok: databaseReachable,
-        integrations,
+      res.status(healthy ? 200 : 503).json({
+        ok: healthy,
+        api: 'operational',
         databaseReachable,
+        databaseStatus,
         databaseErrorCode,
+        runtime: process.version,
+        integrations,
       });
     }),
   );
@@ -278,18 +333,19 @@ export function createApiApp(): express.Express {
   app.get('/api/public/track', (_req, res) => {
     res.setHeader('Allow', 'POST, OPTIONS');
     res.setHeader('Cache-Control', 'no-store');
-    res.status(204).end();
+    res.status(200).json({ ok: true, acceptedMethods: ['POST'] });
   });
 
   app.post('/api/public/track', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const ip = getClientIp(req);
     if (!checkRateLimit(`track:${ip}`, 40, 60 * 1000)) {
-      res.status(204).end();
+      res.status(202).json({ ok: true, recorded: false, reason: 'rate_limited' });
       return;
     }
     const parsed = analyticsTrackSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Événement invalide.' });
+      res.status(400).json({ ok: false, error: 'Événement invalide.' });
       return;
     }
     try {
@@ -299,7 +355,7 @@ export function createApiApp(): express.Express {
           sectionId: parsed.data.sectionId,
           query: parsed.data.query,
         });
-        res.status(204).end();
+        res.status(200).json({ ok: true, recorded: true });
         return;
       }
 
@@ -347,11 +403,11 @@ export function createApiApp(): express.Express {
 
       db.analytics.updatedAt = new Date().toISOString();
       await saveDatabase(db);
-      res.status(204).end();
+      res.status(200).json({ ok: true, recorded: true });
     } catch (err) {
       // Tracking failures must never block or break the public website
       console.warn('[Track] Non-fatal analytics error:', err instanceof Error ? err.message : err);
-      res.status(204).end();
+      res.status(202).json({ ok: true, recorded: false });
     }
   });
 
@@ -3052,6 +3108,16 @@ export function createApiApp(): express.Express {
   // Explicit JSON 404 for unknown /api/* routes (never return HTML for API paths)
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Endpoint API introuvable.', code: 'API_NOT_FOUND' });
+  });
+
+  // Final Express error handler: always return structured JSON (never crash function on malformed body or error)
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (res.headersSent) return;
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Corps JSON invalide.', code: 'INVALID_JSON' });
+      return;
+    }
+    sendRouteError(res, err, 'Une erreur serveur est survenue.');
   });
 
   return app;
