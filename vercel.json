@@ -1,6 +1,11 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "{server/**,src/lib/**,src/types/**}"
+    }
+  },
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/api?__route=/api/sitemap.xml" },
     { "source": "/api/(.*)", "destination": "/api?__route=/api/$1" },
