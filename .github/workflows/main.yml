@@ -1,0 +1,60 @@
+
+name: Restore SmartOrga Content
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Choose the operation"
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - restore
+        default: dry-run
+      confirm_restore:
+        description: "Required only for production restore"
+        required: true
+        type: choice
+        options:
+          - NO
+          - YES
+        default: NO
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smartorga-content-restore
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    if: ${{ inputs.mode == 'dry-run' || (inputs.mode == 'restore' && inputs.confirm_restore == 'YES') }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Dry run - verify Supabase and content
+        if: ${{ inputs.mode == 'dry-run' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx scripts/seed-supabase.ts --dry-run
+
+      - name: Restore production content
+        if: ${{ inputs.mode == 'restore' && inputs.confirm_restore == 'YES' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx scripts/seed-supabase.ts
