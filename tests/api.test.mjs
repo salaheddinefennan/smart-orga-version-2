@@ -545,3 +545,202 @@ describe('5. Vercel Lazy req.body Getter & Populated Supabase Bootstrap Resilien
     }
   });
 });
+
+describe('6. Idempotent Non-Destructive Content Restoration & SQL Generator', () => {
+  let mockSupabase;
+  let savedEnv;
+  const tables = new Map();
+  const storageObjects = new Map();
+  let deleteCount = 0;
+
+  before(async () => {
+    savedEnv = { ...process.env };
+    mockSupabase = await startHttpServer(async (req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      const chunks = [];
+      for await (const ch of req) chunks.push(ch);
+      const rawBody = Buffer.concat(chunks);
+
+      if (req.method === 'DELETE') {
+        deleteCount += 1;
+      }
+
+      // Mock Supabase Storage upload endpoint: POST /storage/v1/object/<bucket>/<path>
+      if (url.pathname.startsWith('/storage/v1/object/')) {
+        const key = url.pathname.slice('/storage/v1/object/'.length);
+        if (req.method === 'POST') {
+          if (storageObjects.has(key)) {
+            res.writeHead(409, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }));
+            return;
+          }
+          storageObjects.set(key, rawBody.length);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ Key: key }));
+          return;
+        }
+      }
+
+      // Mock PostgREST REST API: /rest/v1/<table>
+      if (url.pathname.startsWith('/rest/v1/')) {
+        const table = url.pathname.slice('/rest/v1/'.length);
+        const rows = tables.get(table) || [];
+
+        if (req.method === 'GET') {
+          const accept = req.headers.accept || '';
+          const isSingle = accept.includes('application/vnd.pgrst.object+json');
+          let filtered = [...rows];
+          for (const [k, v] of url.searchParams.entries()) {
+            if (k === 'select' || k === 'order' || k === 'limit') continue;
+            if (v.startsWith('eq.')) {
+              const expected = v.slice(3);
+              filtered = filtered.filter((r) => String(r[k]) === expected);
+            } else if (v.startsWith('in.(') && v.endsWith(')')) {
+              const allowed = new Set(v.slice(4, -1).split(',').map((s) => s.replace(/^"|"$/g, '')));
+              filtered = filtered.filter((r) => allowed.has(String(r[k])));
+            }
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(isSingle ? (filtered[0] ?? null) : filtered));
+          return;
+        }
+
+        if (req.method === 'POST') {
+          const payload = JSON.parse(rawBody.toString('utf8'));
+          const incoming = Array.isArray(payload) ? payload : [payload];
+          const conflictCols = (url.searchParams.get('on_conflict') || 'id')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const prefer = String(req.headers.prefer || '');
+          const ignoreDupes = prefer.includes('ignore-duplicates');
+
+          for (const row of incoming) {
+            const existingIdx = rows.findIndex((existing) =>
+              conflictCols.every((c) => existing[c] !== undefined && String(existing[c]) === String(row[c])),
+            );
+            if (existingIdx >= 0) {
+              if (!ignoreDupes) rows[existingIdx] = { ...rows[existingIdx], ...row };
+            } else {
+              rows.push(row);
+            }
+          }
+          tables.set(table, rows);
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(incoming));
+          return;
+        }
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('[]');
+    });
+
+    process.env.VERCEL = '1';
+    process.env.NODE_ENV = 'production';
+    process.env.SUPABASE_URL = mockSupabase.baseUrl;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key-not-real';
+  });
+
+  after(async () => {
+    if (mockSupabase) await mockSupabase.close();
+    process.env = savedEnv;
+  });
+
+  it('Restores all local content + 17 images cleanly and is 100% idempotent with zero DELETEs on 2nd run', async () => {
+    const { createClient } = await import('@supabase/supabase-js');
+    const { restoreSeedToSupabase } = await import(path.join(ROOT_DIR, 'server', 'seedRestore.ts'));
+    const client = createClient(mockSupabase.baseUrl, 'test-service-role-key-not-real', {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    // Run #1: populates empty Supabase + uploads 17 images
+    const run1 = await restoreSeedToSupabase({ client, rootDir: ROOT_DIR, bucket: 'smartorga-media' });
+    assert.equal(deleteCount, 0, 'Restoration must NEVER issue DELETE requests');
+    assert.equal(run1.storageMode, 'uploaded');
+    assert.equal(run1.uploadedImages, 17);
+    assert.equal(run1.existingImages, 0);
+    assert.equal(run1.insertedCounts.trips, 6);
+    assert.equal(run1.insertedCounts.trip_categories, 6);
+    assert.equal(run1.insertedCounts.destinations, 6);
+    assert.equal(run1.insertedCounts.homepage_travel_sections, 4);
+    assert.equal(run1.insertedCounts.homepage_travel_section_trips, 14);
+    assert.equal(run1.insertedCounts.team_members, 5);
+    assert.equal(run1.insertedCounts.testimonials, 4);
+    assert.equal(run1.insertedCounts.faq_items, 5);
+    assert.equal(run1.insertedCounts.gallery_items, 6);
+    assert.equal(run1.insertedCounts.legal_pages, 5);
+    assert.equal(run1.insertedCounts.departure_cities, 8);
+    assert.equal(run1.insertedCounts.departure_meeting_points, 6);
+    assert.equal(run1.insertedCounts.homepage_sections, 10);
+    assert.equal(run1.insertedCounts.site_cms_modules, 8);
+    assert.equal(run1.insertedCounts.media_assets, 17);
+
+    const snapshotCounts = Object.fromEntries(
+      [...tables.entries()].map(([k, v]) => [k, v.length]),
+    );
+
+    // Run #2: strict idempotency check (0 inserts, 0 deletes, 17 existing images skipped)
+    const run2 = await restoreSeedToSupabase({ client, rootDir: ROOT_DIR, bucket: 'smartorga-media' });
+    assert.equal(deleteCount, 0, 'Second restoration run must NEVER issue DELETE requests');
+    assert.equal(run2.uploadedImages, 0);
+    assert.equal(run2.existingImages, 17);
+    assert.deepEqual(run2.insertedCounts, {}, 'Second run must insert zero duplicate rows');
+
+    const snapshotCountsAfterRun2 = Object.fromEntries(
+      [...tables.entries()].map(([k, v]) => [k, v.length]),
+    );
+    assert.deepEqual(snapshotCountsAfterRun2, snapshotCounts, 'Row counts must stay identical after 2nd run');
+
+    // End-to-end check: bundled api/index.js serves the restored content via /api/public/bootstrap
+    const app = await importFreshApiApp();
+    const apiSrv = await startHttpServer((req, res) => app(req, res));
+    try {
+      const resp = await fetch(`${apiSrv.baseUrl}/api?__route=/api/public/bootstrap`);
+      assert.equal(resp.status, 200);
+      const boot = await resp.json();
+      assert.equal(boot.meta?.isEmptyDatabase, false);
+      assert.equal(boot.trips.length, 6);
+      assert.equal(boot.categories.length, 6);
+      assert.equal(boot.destinations.length, 6);
+      assert.equal(boot.travelSections.length, 4);
+      assert.equal(boot.team.length, 5);
+      assert.equal(boot.testimonials.length, 4);
+      assert.equal(boot.faqs.length, 5);
+      assert.equal(boot.gallery.length, 6);
+      assert.equal(boot.legalPages.length, 5);
+      assert.equal(boot.homepage.whyChooseUs.items.length, 4);
+      assert.equal(boot.homepage.pillars.items.length, 4);
+      assert.ok(
+        boot.trips[0].coverImageUrl.includes('/storage/v1/object/public/smartorga-media/trips/'),
+        'Restored trip image URLs must point to Supabase Storage public URLs',
+      );
+      assert.ok(
+        Array.isArray(boot.trips[0].destinationsList) && boot.trips[0].destinationsList.length > 0,
+        'Enriched destinationsList must be restored via trip_extensions',
+      );
+      assert.ok(
+        boot.trips[0].departureSchedule?.mode,
+        'Enriched departureSchedule must be restored via trip_extensions',
+      );
+    } finally {
+      await apiSrv.close();
+    }
+  });
+
+  it('generateIdempotentRestoreSql produces safe, transactional ON CONFLICT DO NOTHING SQL with zero destructive statements', async () => {
+    const { generateIdempotentRestoreSql } = await import(path.join(ROOT_DIR, 'server', 'seedRestore.ts'));
+    const sql = generateIdempotentRestoreSql();
+    assert.ok(sql.includes('BEGIN;'));
+    assert.ok(sql.includes('COMMIT;'));
+    const executableSql = sql
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n');
+    assert.equal(/\b(DELETE\s+FROM|DROP\s+TABLE|TRUNCATE\s+|ALTER\s+TABLE)\b/i.test(executableSql), false);
+    const inserts = executableSql.match(/^INSERT INTO public\./gm) || [];
+    const onConflicts = executableSql.match(/ON CONFLICT \([^)]+\) DO NOTHING;/g) || [];
+    assert.ok(inserts.length >= 140, `Expected >=140 idempotent inserts, got ${inserts.length}`);
+    assert.equal(onConflicts.length, inserts.length, 'Every INSERT must end with ON CONFLICT (...) DO NOTHING');
+  });
+});
