@@ -83,7 +83,7 @@ export function createDefaultFeaturedSection(trips: Trip[]): HomepageTravelSecti
   const featuredIds = [
     bySlug('voyage-merzouga-desert-aventure'),
     bySlug('excursion-marrakech-imlil-agafay'),
-    bySlug('grand-nord-tanger-belyounech-chefchaouen'),
+    bySlug('tanger-belyounech-chefchaouen-akchour'),
     bySlug('dakhla-la-dune-blanche'),
     bySlug('voyage-ouzoud-marrakech-beni-mellal'),
   ].filter((id): id is string => Boolean(id && activePublishedIds.includes(id)));
@@ -127,7 +127,7 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
     bySlug('excursion-marrakech-imlil-agafay'),
     bySlug('voyage-ouzoud-marrakech-beni-mellal'),
     bySlug('voyage-merzouga-desert-aventure'),
-    bySlug('grand-nord-tanger-belyounech-chefchaouen'),
+    bySlug('tanger-belyounech-chefchaouen-akchour'),
   ].filter(Boolean) as string[];
 
   const desertIds = [
@@ -140,7 +140,7 @@ export function createDefaultTravelSections(trips: Trip[]): HomepageTravelSectio
   const offersIds = [
     bySlug('voyage-ouzoud-marrakech-beni-mellal'),
     bySlug('voyage-merzouga-desert-aventure'),
-    bySlug('grand-nord-tanger-belyounech-chefchaouen'),
+    bySlug('tanger-belyounech-chefchaouen-akchour'),
     bySlug('dakhla-la-dune-blanche'),
   ].filter(Boolean) as string[];
 
