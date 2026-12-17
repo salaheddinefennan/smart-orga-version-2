@@ -1420,10 +1420,10 @@ export const HomePage: React.FC = () => {
         return (
           <section
             key="instagram_gallery"
-            className="py-10 sm:py-[72px] bg-white border-t border-slate-100 overflow-x-clip"
+            className="py-10 sm:py-[72px] bg-white border-t border-slate-100"
           >
             <div className="max-w-[1220px] mx-auto px-4 sm:px-6">
-              <div className="text-center max-w-2xl mx-auto mb-5 sm:mb-9">
+              <div className="text-center max-w-2xl mx-auto mb-6 sm:mb-9">
                 <div className="mb-2 sm:mb-2.5 flex justify-center">
                   {instagramProfileUrl ? (
                     <a
@@ -1449,7 +1449,7 @@ export const HomePage: React.FC = () => {
                     </p>
                   )}
                 </div>
-                <h2 className="text-[24px] sm:text-[34px] font-extrabold text-slate-900 tracking-tight leading-tight">
+                <h2 className="text-[26px] sm:text-[34px] font-extrabold text-slate-900 tracking-tight leading-tight">
                   {t.gallery.title}
                 </h2>
                 <p className="mt-2 sm:mt-2.5 text-[13px] sm:text-sm text-slate-500 leading-relaxed">
@@ -1457,7 +1457,7 @@ export const HomePage: React.FC = () => {
                 </p>
               </div>
 
-              <div className="flex flex-nowrap overflow-x-auto overscroll-x-contain snap-x snap-mandatory gap-2.5 pb-1 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 lg:pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
                 {data.gallery.map((item) => {
                   const tileHref = getValidInstagramUrl(item.instagramLink) || instagramProfileUrl;
                   const caption = lang === 'ar' ? item.captionAr : item.captionFr;
@@ -1475,14 +1475,14 @@ export const HomePage: React.FC = () => {
                       <SmartImage
                         src={item.thumbnailUrl || item.imageUrl}
                         alt={caption}
-                        sizes="(max-width: 639px) 48vw, (max-width: 1023px) 208px, 188px"
+                        sizes="(max-width: 639px) calc(50vw - 22px), (max-width: 1023px) calc(33vw - 24px), 192px"
                         className="w-full h-full object-cover object-center transition-transform duration-300 motion-reduce:transition-none group-hover:scale-[1.03]"
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-[6px] end-[6px] z-10 w-6 h-6 rounded-full bg-slate-900/60 backdrop-blur-[1px] text-white flex items-center justify-center"
+                        className="pointer-events-none absolute top-2 end-2 sm:top-[6px] sm:end-[6px] z-10 w-7 h-7 sm:w-6 sm:h-6 rounded-full bg-slate-900/55 backdrop-blur-[1px] text-white flex items-center justify-center"
                       >
-                        <Instagram className="w-3 h-3" />
+                        <Instagram className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                       </span>
                       {showHoverOverlay && (
                         <div
@@ -1529,7 +1529,7 @@ export const HomePage: React.FC = () => {
                   );
 
                   const tileClasses =
-                    'group relative shrink-0 w-[calc((100%-10px)/2.1)] sm:w-[208px] lg:w-[max(182px,calc((100%-50px)/6))] aspect-square snap-start sm:first:ms-auto sm:last:me-auto rounded-[10px] overflow-hidden bg-slate-100 block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2';
+                    'group relative w-full min-w-0 aspect-square rounded-xl overflow-hidden bg-slate-100 block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2D73A5] focus-visible:ring-offset-2';
 
                   const interactionHandlers = {
                     'data-gallery-tile': item.id,
@@ -1578,12 +1578,12 @@ export const HomePage: React.FC = () => {
               </div>
 
               {instagramProfileUrl && (
-                <div className="mt-6 sm:mt-10 text-center">
+                <div className="mt-7 sm:mt-10 text-center">
                   <a
                     href={instagramProfileUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 sm:gap-2.5 rounded-full bg-gradient-to-r from-[#9810FA] via-[#E60076] to-[#FC8F00] px-5 py-3 sm:px-7 sm:py-3.5 text-[13px] sm:text-sm font-semibold text-white whitespace-nowrap shadow-lg shadow-pink-500/25 hover:brightness-105 active:scale-[0.99] transition-all max-w-full"
+                    className="inline-flex items-center justify-center gap-2 sm:gap-2.5 rounded-full bg-gradient-to-r from-[#9810FA] via-[#E60076] to-[#FC8F00] px-6 py-3 sm:px-7 sm:py-3.5 text-[13px] sm:text-sm font-semibold text-white whitespace-nowrap shadow-lg shadow-pink-500/25 hover:brightness-105 active:scale-[0.99] transition-all max-w-full"
                   >
                     <Instagram className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{t.gallery.followCta}</span>

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { OfflineIndicator } from './components/PWAControls';
@@ -20,6 +21,7 @@ const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     <main className="flex-1">{children}</main>
     <Footer />
     <PrivateQuoteModal />
+    <FloatingWhatsAppButton />
     <OfflineIndicator />
   </div>
 );
