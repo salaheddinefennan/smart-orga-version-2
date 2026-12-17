@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Compass } from 'lucide-react';
 
+const BUNDLED_ASSETS = import.meta.glob<string>('/src/assets/images/*', {
+  eager: true,
+  import: 'default',
+});
+
+function resolveBundledSrc(src?: string): string | undefined {
+  if (!src) return src;
+  return BUNDLED_ASSETS[src] || src;
+}
+
 interface SmartImageProps {
   src?: string;
   alt: string;
@@ -20,13 +30,14 @@ export const SmartImage: React.FC<SmartImageProps> = ({
   sizes = '(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw',
   fallbackTitle,
 }) => {
+  const resolvedSrc = resolveBundledSrc(src);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [resolvedSrc]);
 
-  if (!src || failed) {
+  if (!resolvedSrc || failed) {
     return (
       <div
         role="img"
@@ -43,7 +54,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       sizes={sizes}
       draggable={false}

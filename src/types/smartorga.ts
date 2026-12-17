@@ -648,4 +648,8 @@ export interface PublicSiteBootstrap {
   gallery: GalleryItem[];
   legalPages: LegalPage[];
   tripDepartureOccupancy?: Record<string, Record<string, number>>;
+  meta?: {
+    dataSource: 'supabase' | 'local_preview';
+    isEmptyDatabase: boolean;
+  };
 }

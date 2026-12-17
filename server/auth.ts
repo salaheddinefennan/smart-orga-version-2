@@ -1,13 +1,14 @@
 import crypto from 'crypto';
-import { createClient } from '@supabase/supabase-js';
 import type { NextFunction, Request, Response } from 'express';
-import { getDatabase, saveDatabase } from './dataStore.ts';
+import { getDatabase, getSupabaseAdminClient, saveDatabase } from './dataStore.ts';
+import { isServerlessOrProdRuntime, isSupabaseDbConfigured } from './supabaseStore.ts';
 
-// Ephemeral HMAC signing key (in-memory fallback if no env secret is provided)
+// Ephemeral HMAC signing key (local preview dev only)
 const SESSION_SIGNING_KEY = crypto.randomBytes(32);
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 export interface AuthenticatedAdmin {
+  id?: string;
   email: string;
   role: 'super_admin' | 'admin' | 'editor';
   mode: 'supabase' | 'local_preview';
@@ -23,11 +24,18 @@ declare global {
 
 export function isSupabaseAuthConfigured(): boolean {
   return Boolean(
-    process.env.SUPABASE_URL?.trim() &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() &&
+    isSupabaseDbConfigured() &&
       process.env.VITE_SUPABASE_URL?.trim() &&
       process.env.VITE_SUPABASE_ANON_KEY?.trim(),
   );
+}
+
+/**
+ * When Supabase server credentials are configured (or running in serverless production),
+ * local HMAC preview auth must be strictly disabled.
+ */
+export function isLocalPreviewAuthAllowed(): boolean {
+  return !isSupabaseDbConfigured() && !isServerlessOrProdRuntime();
 }
 
 export function hashPasswordScrypt(password: string, salt?: string): { hash: string; salt: string } {
@@ -80,11 +88,14 @@ function verifyLocalToken(token: string): AuthenticatedAdmin | null {
 }
 
 export async function getAuthBootstrapState() {
-  if (isSupabaseAuthConfigured()) {
+  if (isSupabaseDbConfigured() || isServerlessOrProdRuntime()) {
     return {
       mode: 'supabase' as const,
       needsFirstRunSetup: false,
       envPasscodeConfigured: false,
+      clientConfigured: Boolean(
+        process.env.VITE_SUPABASE_URL?.trim() && process.env.VITE_SUPABASE_ANON_KEY?.trim(),
+      ),
     };
   }
   const envPasscode = process.env.ADMIN_PASSCODE?.trim();
@@ -102,8 +113,8 @@ export async function claimFirstRunAdmin(
   email: string,
   password: string,
 ): Promise<{ ok: true; token: string; email: string } | { ok: false; error: string }> {
-  if (isSupabaseAuthConfigured()) {
-    return { ok: false, error: 'Supabase Auth est actif. Utilisez votre compte Supabase.' };
+  if (!isLocalPreviewAuthAllowed()) {
+    return { ok: false, error: 'Supabase Auth est actif. Utilisez votre compte administrateur Supabase.' };
   }
   if (process.env.ADMIN_PASSCODE?.trim()) {
     return { ok: false, error: 'Un code administrateur serveur est déjà configuré.' };
@@ -131,6 +142,12 @@ export async function loginLocalAdmin(
   email: string,
   password: string,
 ): Promise<{ ok: true; token: string; email: string } | { ok: false; error: string }> {
+  if (!isLocalPreviewAuthAllowed()) {
+    return {
+      ok: false,
+      error: 'L’authentification locale est désactivée lorsque Supabase est configuré.',
+    };
+  }
   const normalizedEmail = email.trim().toLowerCase();
   const envPasscode = process.env.ADMIN_PASSCODE?.trim();
   if (envPasscode) {
@@ -168,24 +185,36 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
     return;
   }
 
-  // 1. Verify Supabase Auth JWT + admin_roles if Supabase is configured
-  if (isSupabaseAuthConfigured() && !token.startsWith('so_')) {
+  // 1. Verify Supabase Auth JWT + admin_roles whenever Supabase is configured or in production
+  if (isSupabaseDbConfigured() || isServerlessOrProdRuntime()) {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      res.status(503).json({
+        error: 'Configuration Supabase serveur manquante (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).',
+      });
+      return;
+    }
     try {
-      const supabaseAdmin = createClient(
-        process.env.SUPABASE_URL!.trim(),
-        process.env.SUPABASE_SERVICE_ROLE_KEY!.trim(),
-        { auth: { persistSession: false } },
-      );
       const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
       if (userErr || !userData.user) {
         res.status(401).json({ error: 'Session Supabase expirée ou invalide.' });
         return;
       }
-      const { data: roleRow } = await supabaseAdmin
+      // Query strictly columns guaranteed by migration 001 (user_id, role)
+      const { data: roleRow, error: roleErr } = await supabaseAdmin
         .from('admin_roles')
         .select('role')
         .eq('user_id', userData.user.id)
         .maybeSingle();
+
+      if (roleErr) {
+        console.error('[Auth] Failed to query admin_roles:', {
+          code: roleErr.code,
+          message: roleErr.message,
+        });
+        res.status(503).json({ error: 'Impossible de vérifier les permissions administrateur.' });
+        return;
+      }
 
       if (!roleRow || !['super_admin', 'admin', 'editor'].includes(roleRow.role)) {
         res.status(403).json({ error: 'Accès refusé : privilèges administrateur requis.' });
@@ -193,19 +222,21 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
       }
 
       req.adminUser = {
+        id: userData.user.id,
         email: userData.user.email || 'admin@smartorga.ma',
         role: roleRow.role as 'super_admin' | 'admin' | 'editor',
         mode: 'supabase',
       };
       next();
       return;
-    } catch {
+    } catch (err) {
+      console.error('[Auth] Supabase session verification error:', err instanceof Error ? err.message : err);
       res.status(401).json({ error: 'Échec de vérification de la session.' });
       return;
     }
   }
 
-  // 2. Verify local preview HMAC Bearer token
+  // 2. Local preview dev HMAC Bearer token (strictly disabled when Supabase is active)
   const localAdmin = verifyLocalToken(token);
   if (!localAdmin) {
     res.status(401).json({ error: 'Session administrateur expirée ou invalide.' });

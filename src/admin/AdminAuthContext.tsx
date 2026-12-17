@@ -31,10 +31,37 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [authState, setAuthState] = useState<AuthBootstrapState | null>(null);
   const [checking, setChecking] = useState(true);
 
+  const verifyAdminSession = useCallback(async (accessToken: string): Promise<{ ok: boolean; email?: string; error?: string }> => {
+    try {
+      const resp = await fetch('/api/admin/auth/me', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const contentType = resp.headers.get('content-type') || '';
+      const json = contentType.includes('application/json') ? await resp.json() : null;
+      if (!resp.ok) {
+        return {
+          ok: false,
+          error:
+            json?.error ||
+            (resp.status === 403
+              ? 'Accès refusé : ce compte ne dispose pas des droits administrateur.'
+              : 'Session administrateur invalide ou expirée.'),
+        };
+      }
+      return { ok: true, email: json?.email };
+    } catch {
+      return { ok: false, error: 'Impossible de vérifier les autorisations administrateur.' };
+    }
+  }, []);
+
   const loadAuthStatus = useCallback(async () => {
     setChecking(true);
     try {
       const resp = await fetch('/api/admin/auth/status');
+      const contentType = resp.headers.get('content-type') || '';
+      if (!resp.ok || !contentType.includes('application/json')) {
+        throw new Error('Statut authentification indisponible');
+      }
       const state = (await resp.json()) as AuthBootstrapState;
       setAuthState(state);
 
@@ -43,8 +70,15 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (supa) {
           const { data } = await supa.auth.getSession();
           if (data.session?.access_token) {
-            setToken(data.session.access_token);
-            setAdminEmail(data.session.user.email || null);
+            const check = await verifyAdminSession(data.session.access_token);
+            if (check.ok) {
+              setToken(data.session.access_token);
+              setAdminEmail(check.email || data.session.user.email || null);
+            } else {
+              await supa.auth.signOut().catch(() => undefined);
+              setToken(null);
+              setAdminEmail(null);
+            }
           }
         }
       }
@@ -53,11 +87,33 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } finally {
       setChecking(false);
     }
-  }, []);
+  }, [verifyAdminSession]);
 
   useEffect(() => {
     loadAuthStatus();
   }, [loadAuthStatus]);
+
+  useEffect(() => {
+    if (authState?.mode !== 'supabase' || !isSupabaseClientConfigured) return;
+    const supa = getSupabaseBrowserClient();
+    if (!supa) return;
+
+    const { data } = supa.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session?.access_token) {
+        setToken(null);
+        setAdminEmail(null);
+        return;
+      }
+      if (event === 'TOKEN_REFRESHED') {
+        setToken(session.access_token);
+        setAdminEmail(session.user.email || null);
+      }
+    });
+
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  }, [authState?.mode]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
@@ -68,8 +124,15 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (error || !data.session) {
           return { ok: false, error: error?.message || 'Identifiants invalides.' };
         }
+        const check = await verifyAdminSession(data.session.access_token);
+        if (!check.ok) {
+          await supa.auth.signOut().catch(() => undefined);
+          setToken(null);
+          setAdminEmail(null);
+          return { ok: false, error: check.error };
+        }
         setToken(data.session.access_token);
-        setAdminEmail(data.user.email || email);
+        setAdminEmail(check.email || data.user.email || email);
         return { ok: true };
       }
 
@@ -78,13 +141,14 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
-      const json = await resp.json();
+      const contentType = resp.headers.get('content-type') || '';
+      const json = contentType.includes('application/json') ? await resp.json() : {};
       if (!resp.ok) return { ok: false, error: json.error || 'Connexion refusée.' };
       setToken(json.token);
       setAdminEmail(json.email);
       return { ok: true };
     },
-    [authState?.mode],
+    [authState?.mode, verifyAdminSession],
   );
 
   const claimFirstRun = useCallback(
@@ -94,7 +158,8 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
-      const json = await resp.json();
+      const contentType = resp.headers.get('content-type') || '';
+      const json = contentType.includes('application/json') ? await resp.json() : {};
       if (!resp.ok) return { ok: false, error: json.error || 'Impossible d’initialiser le compte.' };
       setToken(json.token);
       setAdminEmail(json.email);

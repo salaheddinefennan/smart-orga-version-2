@@ -833,6 +833,55 @@ export const HomePage: React.FC = () => {
           .sort((a, b) => a.sortOrder - b.sortOrder);
 
         if (activeTravelSections.length === 0) {
+          if (data.trips.length === 0) {
+            return (
+              <section
+                key="trips"
+                id="sejours"
+                className="py-12 sm:py-16 bg-[#F8FAFC] border-t border-b border-slate-200/75"
+              >
+                <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center">
+                  <div className="rounded-2xl border border-slate-200/85 bg-white px-6 py-10 sm:px-10 sm:py-12 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)]">
+                    <div className="w-12 h-12 mx-auto rounded-xl bg-[#EEF5FA] text-[#2D73A5] flex items-center justify-center mb-4">
+                      <Compass className="w-6 h-6" aria-hidden="true" />
+                    </div>
+                    <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                      {lang === 'ar'
+                        ? 'رحلاتنا الجديدة قادمة قريباً'
+                        : 'Nos prochains séjours organisés arrivent bientôt'}
+                    </h2>
+                    <p className="mt-2.5 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
+                      {lang === 'ar'
+                        ? 'نحن بصدد تحضير برامج رحلاتنا المقبلة عبر المغرب. تواصلوا معنا عبر واتساب للحصول على البرنامج الكامل أو طلب رحلة خاصة.'
+                        : 'Notre équipe prépare actuellement nos prochains départs à travers le Maroc. Contactez-nous sur WhatsApp pour connaître les prochaines dates ou demander un séjour sur mesure.'}
+                    </p>
+                    <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                      <a
+                        href={buildWhatsappLink()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F9D68] hover:bg-[#0D8252] px-5 py-3 text-sm font-semibold text-white transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4 fill-white text-white shrink-0" aria-hidden="true" />
+                        <span>
+                          {lang === 'ar' ? 'تواصل معنا عبر واتساب' : 'Contacter Smart Orga sur WhatsApp'}
+                        </span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={openPrivateQuoteModal}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-800 transition-colors cursor-pointer"
+                      >
+                        <span>
+                          {lang === 'ar' ? 'طلب رحلة خاصة' : 'Demander un voyage privé'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          }
           return <TripSearchSection key="trips" pageSize={6} />;
         }
 
@@ -1031,6 +1080,7 @@ export const HomePage: React.FC = () => {
         );
 
       case 'team':
+        if (data.team.length === 0) return null;
         return (
           <section
             key="team"

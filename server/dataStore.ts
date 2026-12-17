@@ -1,13 +1,21 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   ActivityLog,
   IntegrationStatus,
   MediaAsset,
   MediaFolder,
 } from '../src/types/smartorga.ts';
+import {
+  SupabaseStoreError,
+  getSupabaseAdminClient as getSupabaseClientInternal,
+  insertActivityLogToSupabase,
+  isServerlessOrProdRuntime,
+  isSupabaseDbConfigured,
+  loadFullDatabaseFromSupabase,
+} from './supabaseStore.ts';
 import {
   IMG_IMLIL,
   createDefaultAdminUsers,
@@ -349,16 +357,11 @@ function ensureSchemaDefaults(db: PersistentDatabase): boolean {
 }
 
 export function getSupabaseAdminClient(): SupabaseClient | null {
-  const url = process.env.SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
+  return getSupabaseClientInternal();
 }
 
 export function getIntegrationStatus(): IntegrationStatus {
-  const hasSupaDb = Boolean(
-    process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
-  );
+  const hasSupaDb = isSupabaseDbConfigured();
   const hasSupaClient = Boolean(
     process.env.VITE_SUPABASE_URL?.trim() && process.env.VITE_SUPABASE_ANON_KEY?.trim(),
   );
@@ -373,6 +376,17 @@ export function getIntegrationStatus(): IntegrationStatus {
 }
 
 export async function getDatabase(): Promise<PersistentDatabase> {
+  if (isSupabaseDbConfigured()) {
+    return loadFullDatabaseFromSupabase();
+  }
+  if (isServerlessOrProdRuntime()) {
+    throw new SupabaseStoreError(
+      'getDatabase',
+      'Supabase server credentials (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) are missing in production.',
+      'SUPABASE_NOT_CONFIGURED',
+      503,
+    );
+  }
   if (cachedDb) return cachedDb;
   try {
     const raw = await fs.readFile(DATA_FILE, 'utf8');
@@ -391,6 +405,11 @@ export async function getDatabase(): Promise<PersistentDatabase> {
 }
 
 export async function saveDatabase(db: PersistentDatabase): Promise<void> {
+  // When Supabase is authoritative, individual entity writes go straight to PostgreSQL.
+  // Never attempt local filesystem writes in Supabase or serverless production mode.
+  if (isSupabaseDbConfigured() || isServerlessOrProdRuntime()) {
+    return;
+  }
   cachedDb = db;
   await fs.mkdir(DATA_DIR, { recursive: true });
   const tmpFile = `${DATA_FILE}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -420,19 +439,12 @@ export async function appendActivityLog(
     db.activityLogs = db.activityLogs.slice(0, 250);
   }
 
-  // Mirror audit log to Supabase when configured
-  const supa = getSupabaseAdminClient();
-  if (supa) {
-    await supa
-      .from('activity_logs')
-      .insert({
-        actor_email: entry.actorEmail,
-        action: entry.action,
-        entity_type: entry.entityType,
-        entity_id: entry.entityId || null,
-        details: entry.details,
-      })
-      .then(() => undefined, () => undefined);
+  if (isSupabaseDbConfigured()) {
+    try {
+      await insertActivityLogToSupabase(entry);
+    } catch (err) {
+      console.error('[ActivityLog] Failed to persist log in Supabase:', err instanceof Error ? err.message : err);
+    }
   }
   return entry;
 }
@@ -503,34 +515,57 @@ export async function persistUploadedImage(params: {
       cacheControl: '31536000',
       upsert: false,
     });
-    if (!mainUp.error) {
-      await supa.storage.from(bucket).upload(thumbStoragePath, thumbBuffer, {
-        contentType: params.mimeType,
-        cacheControl: '31536000',
-        upsert: false,
-      });
-      const { data: mainPub } = supa.storage.from(bucket).getPublicUrl(storagePath);
-      const { data: thumbPub } = supa.storage.from(bucket).getPublicUrl(thumbStoragePath);
-      return {
-        id: crypto.randomUUID(),
-        fileName: mainFileName,
+    if (mainUp.error) {
+      console.error('[Supabase:Storage] Upload failed:', {
+        bucket,
         storagePath,
-        publicUrl: mainPub.publicUrl,
-        thumbnailUrl: thumbPub.publicUrl,
-        folder: params.folder,
-        altFr: params.altFr,
-        altAr: params.altAr,
-        mimeType: params.mimeType,
-        sizeBytes: buffer.length,
-        width: params.width,
-        height: params.height,
-        sha256Hash: params.sha256Hash,
-        createdAt: new Date().toISOString(),
-      };
+        message: mainUp.error.message,
+      });
+      throw new Error(
+        `Échec du téléversement vers Supabase Storage (bucket « ${bucket} ») : ${mainUp.error.message}`,
+      );
     }
+    const thumbUp = await supa.storage.from(bucket).upload(thumbStoragePath, thumbBuffer, {
+      contentType: params.mimeType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+    if (thumbUp.error) {
+      console.warn('[Supabase:Storage] Thumbnail upload failed, falling back to main URL:', {
+        bucket,
+        thumbStoragePath,
+        message: thumbUp.error.message,
+      });
+    }
+    const { data: mainPub } = supa.storage.from(bucket).getPublicUrl(storagePath);
+    const { data: thumbPub } = thumbUp.error
+      ? { data: mainPub }
+      : supa.storage.from(bucket).getPublicUrl(thumbStoragePath);
+    return {
+      id: crypto.randomUUID(),
+      fileName: mainFileName,
+      storagePath,
+      publicUrl: mainPub.publicUrl,
+      thumbnailUrl: thumbPub.publicUrl,
+      folder: params.folder,
+      altFr: params.altFr,
+      altAr: params.altAr,
+      mimeType: params.mimeType,
+      sizeBytes: buffer.length,
+      width: params.width,
+      height: params.height,
+      sha256Hash: params.sha256Hash,
+      createdAt: new Date().toISOString(),
+    };
   }
 
-  // Confined local storage fallback inside public/uploads/<folder>
+  if (isServerlessOrProdRuntime()) {
+    throw new Error(
+      'Supabase Storage n’est pas configuré en production (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY manquants).',
+    );
+  }
+
+  // Confined local storage fallback inside public/uploads/<folder> (local preview dev only)
   const targetDir = path.resolve(UPLOADS_ROOT, params.folder);
   if (!targetDir.startsWith(UPLOADS_ROOT + path.sep)) {
     throw new Error('Chemin de stockage invalide.');
@@ -568,10 +603,23 @@ export async function removeStoredImageIfLocal(asset: MediaAsset): Promise<void>
   const supa = getSupabaseAdminClient();
   const bucket = process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'smartorga-media';
   if (supa && asset.publicUrl.startsWith('http')) {
-    await supa.storage.from(bucket).remove([asset.storagePath]).catch(() => undefined);
+    const pathsToRemove = [asset.storagePath];
+    const dotIdx = asset.storagePath.lastIndexOf('.');
+    if (dotIdx > 0) {
+      pathsToRemove.push(
+        `${asset.storagePath.slice(0, dotIdx)}-thumb${asset.storagePath.slice(dotIdx)}`,
+      );
+    }
+    const { error } = await supa.storage.from(bucket).remove(pathsToRemove);
+    if (error) {
+      console.warn('[Supabase:Storage] Failed to remove old object(s):', {
+        bucket,
+        message: error.message,
+      });
+    }
     return;
   }
-  if (asset.publicUrl.startsWith('/uploads/')) {
+  if (!isServerlessOrProdRuntime() && asset.publicUrl.startsWith('/uploads/')) {
     const rel = asset.publicUrl.slice('/uploads/'.length);
     const resolved = path.resolve(UPLOADS_ROOT, rel);
     if (resolved.startsWith(UPLOADS_ROOT + path.sep)) {

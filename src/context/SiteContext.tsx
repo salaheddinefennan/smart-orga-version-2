@@ -97,16 +97,57 @@ export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const fetchBootstrap = useCallback(async () => {
     setError(null);
     try {
-      const resp = await fetch('/api/public/bootstrap');
-      if (!resp.ok) throw new Error('Erreur réseau');
-      const json = (await resp.json()) as PublicSiteBootstrap;
+      const resp = await fetch('/api/public/bootstrap', {
+        headers: { Accept: 'application/json' },
+      });
+      const contentType = resp.headers.get('content-type') || '';
+
+      if (!contentType.includes('application/json')) {
+        console.error('[SmartOrga] /api/public/bootstrap returned non-JSON content-type:', {
+          status: resp.status,
+          contentType,
+        });
+        throw new Error('NON_JSON_API_RESPONSE');
+      }
+
+      const json = (await resp.json()) as PublicSiteBootstrap & { error?: string; code?: string };
+
+      if (!resp.ok) {
+        console.error('[SmartOrga] /api/public/bootstrap failed:', {
+          status: resp.status,
+          code: json?.code,
+        });
+        throw new Error(json?.code || `HTTP_${resp.status}`);
+      }
+
+      if (
+        !json ||
+        typeof json !== 'object' ||
+        !json.settings ||
+        !json.homepage ||
+        !Array.isArray(json.trips) ||
+        !Array.isArray(json.travelSections)
+      ) {
+        console.error('[SmartOrga] /api/public/bootstrap returned an unexpected payload shape.');
+        throw new Error('INVALID_BOOTSTRAP_PAYLOAD');
+      }
+
       setData(json);
-    } catch {
-      setError(
-        lang === 'ar'
-          ? 'تعذر تحميل بيانات الموقع حالياً. يرجى المحاولة مجدداً.'
-          : 'Impossible de charger les données du site pour le moment.',
-      );
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'UNKNOWN_ERROR';
+      if (reason === 'NON_JSON_API_RESPONSE') {
+        setError(
+          lang === 'ar'
+            ? 'خدمة البيانات غير متاحة مؤقتاً. يرجى المحاولة مجدداً.'
+            : 'Le service de données du site est momentanément indisponible. Veuillez réessayer.',
+        );
+      } else {
+        setError(
+          lang === 'ar'
+            ? 'تعذر تحميل بيانات الموقع حالياً. يرجى المحاولة مجدداً.'
+            : 'Impossible de charger les données du site pour le moment.',
+        );
+      }
     } finally {
       setLoading(false);
     }
